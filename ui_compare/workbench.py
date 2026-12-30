@@ -124,7 +124,7 @@ class Desk:
         self.pending = (left, right, config)
         return config["scope"], extras
 
-    def capture(self):
+    def capture(self, destination=None):
         if not self.pending:
             raise StopRun("请重新选择并确认页面")
         left, right, config = self.pending
@@ -138,7 +138,19 @@ class Desk:
             if not ready(page, config[side]):
                 raise StopRun("请完成登录并确认页面没有可见的密码框")
             dialog.check(page, config, side)
-        output = new_run(self.root / "Reports")
+        parent = self.root / "Reports" if destination is None else destination.parent
+        try:
+            if parent != self.root / "Reports" and not parent.is_dir():
+                raise StopRun("保存位置已不可用，请重新选择目录。")
+            output = new_run(
+                parent, destination.name if destination is not None else ""
+            )
+        except FileExistsError:
+            raise StopRun(
+                "同名文件或目录已存在，请更换目录名。已有报告未被覆盖。"
+            ) from None
+        except OSError:
+            raise StopRun("无法创建报告目录，请检查目录名长度及写入权限。") from None
         try:
             config = discover(pages, config, output)
             update(
@@ -182,7 +194,7 @@ class Desk:
         elif command == "prepare":
             return self.prepare(*args)
         elif command == "capture":
-            return self.capture()
+            return self.capture(*args)
         else:
             raise StopRun("未知操作")
 

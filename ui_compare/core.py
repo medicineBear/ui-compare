@@ -2,6 +2,7 @@
 
 import json
 import math
+import ntpath
 import time
 import uuid
 from pathlib import Path
@@ -43,8 +44,23 @@ def save_json(path, value):
     tmp.replace(path)
 
 
-def new_run(output):
-    path = Path(output) / (time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:8])
+def run_path(output, name=""):
+    """仅允许单个目录名，macOS 上也遵守 Windows 文件名限制。"""
+    if not name.strip():
+        name = time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:8]
+    if (
+        name in (".", "..")
+        or any(ch in name for ch in "/\\:")
+        or ntpath.isreserved(name)
+    ):
+        raise ValueError(
+            '请填写单个目录名，避免系统保留名、末尾空格或句点，以及 / \\ : * ? " < > |'
+        )
+    return Path(output) / name
+
+
+def new_run(output, name=""):
+    path = run_path(output, name)
     path.mkdir(parents=True, mode=0o700)
     for child in (*SIDES, "diff"):
         (path / child).mkdir()

@@ -7,7 +7,7 @@ from unittest.mock import Mock, patch
 from tests.test_browser import mock_page
 from tests.test_dialog import popup
 from ui_compare import browser, progress, workbench
-from ui_compare.core import new_run
+from ui_compare.core import new_run, run_path
 from ui_compare.orders import base
 
 
@@ -92,6 +92,29 @@ class DesktopTests(unittest.TestCase):
         for page in self.pages:
             page.screenshot.assert_not_called()
 
+    def test_name_validation(self):
+        for name in ("..", ".", "a/b", r"a\b", "C:temp", "CON.txt", "a.", "abc ", "a*"):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                run_path(self.root, name)
+        self.assertNotEqual(run_path(self.root, ""), run_path(self.root, " "))
+
+    def test_existing_folder_untouched(self):
+        target = self.root / "已有订单"
+        target.mkdir()
+        original = target / "report.html"
+        original.write_text("original", encoding="utf-8")
+        self.desk.prepare(*self.keys, "auto")
+        with self.assertRaisesRegex(browser.StopRun, "同名"):
+            self.desk.capture(target)
+        self.assertEqual(original.read_text(encoding="utf-8"), "original")
+        self.assertEqual(list(target.iterdir()), [original])
+
+    def test_missing_folder(self):
+        self.desk.prepare(*self.keys, "auto")
+        with self.assertRaisesRegex(browser.StopRun, "不可用"):
+            self.desk.capture(self.root / "removed" / "test")
+        self.assertFalse((self.root / "removed").exists())
+
     def test_collect_report(self):
         for page in self.pages:
             root = popup(page)
@@ -116,10 +139,14 @@ class DesktopTests(unittest.TestCase):
             )
         self.assertEqual(self.desk.prepare(*self.keys, "dialog"), ("dialog", []))
         steps = []
+        destination = self.root / "订单管理 01"
         with progress.listening(
             lambda text, n: steps.append(n) if n is not None else None
         ):
-            file, status, verdict, count = self.desk.capture()
+            file, status, verdict, count = self.desk.execute(
+                None, "capture", (destination,)
+            )
+        self.assertEqual(file, destination / "report.html")
         self.assertTrue(file.is_file())
         self.assertEqual((status, verdict, count), ("complete", "no_change", 0))
         self.assertEqual(steps, sorted(steps))

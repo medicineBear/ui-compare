@@ -1,19 +1,22 @@
 """UI Compare 桌面入口。运行 python -m ui_compare.desktop。"""
 
 import sys
+from pathlib import Path
 from queue import Empty
 from tempfile import TemporaryDirectory
 
-from PySide6.QtCore import Qt, QTimer, QUrl
+from PySide6.QtCore import QSettings, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
     QComboBox,
+    QFileDialog,
     QFrame,
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QLineEdit,
     QMainWindow,
     QMessageBox,
     QProgressBar,
@@ -24,6 +27,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .core import run_path
 from .workbench import Worker, data_dir
 
 STYLE = """
@@ -34,10 +38,10 @@ QLabel#title { font-size:25px; font-weight:700 }
 QLabel#section { font-size:16px; font-weight:600 }
 QLabel#hint { color:#506980; font-size:13px }
 QLabel#badge { background:#dbf1ec; color:#096854; padding:5px 10px; border-radius:8px }
-QPushButton,QComboBox { background:white; border:1px solid #c5d3df; border-radius:7px; padding:8px 13px }
+QPushButton,QComboBox,QLineEdit { background:white; border:1px solid #c5d3df; border-radius:7px; padding:8px 13px }
 QComboBox { padding-right:30px; min-height:20px; }
 QComboBox QAbstractItemView { background:white; selection-background-color:#d9efff; selection-color:#19344a }
-QPushButton:hover,QComboBox:focus { border-color:#13776c; background:#effaf8 }
+QPushButton:hover,QComboBox:focus,QLineEdit:focus { border-color:#13776c; background:#effaf8 }
 QPushButton#primary { background:#076a60; color:white; font-weight:600; padding:12px 24px; border:none }
 QPushButton#primary:hover { background:#00564d }
 QPushButton:disabled,QComboBox:disabled,QPushButton#primary:disabled { background:#e2eaf0; color:#75899b; border:none }
@@ -90,7 +94,7 @@ class Window(QMainWindow):
         self.connected = False
         self.report = None
         self.setWindowTitle("UI Compare  ·  0.3")
-        self.resize(780, 640)
+        self.resize(800, 706)
         self.setMinimumWidth(660)
         canvas = QWidget()
         canvas.setObjectName("canvas")
@@ -153,9 +157,32 @@ class Window(QMainWindow):
         settings.addWidget(self.scope, 1)
         self.switch = button("互换", self.swap)
         settings.addWidget(self.switch)
-        self.auto = QCheckBox("完成后自动打开 HTML 报告")
+        self.preferences = QSettings(
+            str(worker.root / "desktop.ini"), QSettings.Format.IniFormat
+        )
+        self.default_folder = worker.root / "Reports"
+        self.base = Path(
+            self.preferences.value("reports/folder", str(self.default_folder), type=str)
+        )
+        location = row(pages)
+        location.addWidget(label("保存位置"))
+        self.location = QLineEdit(str(self.base))
+        self.location.setReadOnly(True)
+        self.location.setToolTip(str(self.base))
+        location.addWidget(self.location, 1)
+        self.browse = button("选择目录", self.choose_folder)
+        location.addWidget(self.browse)
+        self.reset = button("恢复默认", lambda: self.set_folder(self.default_folder))
+        location.addWidget(self.reset)
+        naming = row(pages)
+        naming.addWidget(label("目录名称"))
+        self.run_name = QLineEdit()
+        self.run_name.setPlaceholderText("留空自动命名，例如 20261230-110642-78209f52")
+        self.run_name.setClearButtonEnabled(True)
+        naming.addWidget(self.run_name, 1)
+        self.auto = QCheckBox("自动打开报告")
         self.auto.setChecked(True)
-        pages.addWidget(self.auto)
+        naming.addWidget(self.auto)
         job = panel(main)
         heading = row(job)
         self.status = label("等待选择两个不同的标签页")
@@ -191,6 +218,9 @@ class Window(QMainWindow):
             self.refresh,
             self.scope,
             self.table,
+            self.browse,
+            self.reset,
+            self.run_name,
         ):
             widget.setEnabled(idle)
         a, b = self.pair
@@ -248,7 +278,27 @@ class Window(QMainWindow):
         )
         self.stop.setEnabled(command in ("prepare", "capture"))
 
+    def set_folder(self, folder):
+        self.base = folder
+        self.location.setText(str(folder))
+        self.location.setToolTip(str(folder))
+        self.preferences.setValue("reports/folder", str(folder))
+        self.preferences.sync()
+
+    def choose_folder(self):
+        path = QFileDialog.getExistingDirectory(
+            self, "选择报告保存位置", str(self.base)
+        )
+        if path:
+            self.set_folder(Path(path))
+
     def prepare(self):
+        try:
+            self.destination = run_path(self.base, self.run_name.text())
+        except ValueError as exc:
+            self.status.setText(str(exc))
+            self.run_name.setFocus()
+            return
         self.report = None
         self.progress(0)
         self.send(
@@ -303,14 +353,14 @@ class Window(QMainWindow):
         msg.setTextFormat(Qt.TextFormat.PlainText)
         msg.setText("即将对比" + ("当前弹窗" if scope == "dialog" else "主页面"))
         msg.setInformativeText(
-            f"旧版  {names[0]}\n新版  {names[1]}\n\n需额外授权的框架来源\n{details}\n\n请确认记录一致、有权采集以上来源。工具会自动滚动并尝试恢复位置。输入控件会遮盖，其他业务文字可能保存在本机报告中。"
+            f"旧版  {names[0]}\n新版  {names[1]}\n\n保存到  {self.destination}\n\n需额外授权的框架来源\n{details}\n\n请确认记录一致、有权采集以上来源。工具会自动滚动并尝试恢复位置。输入控件会遮盖，其他业务文字可能保存在本机报告中。"
         )
         yes = msg.addButton("确认并采集", QMessageBox.ButtonRole.AcceptRole)
         no = msg.addButton("返回", QMessageBox.ButtonRole.RejectRole)
         msg.setDefaultButton(no)
         msg.exec()
         if msg.clickedButton() == yes:
-            self.send("capture")
+            self.send("capture", self.destination)
         else:
             self.status.setText("未开始采集")
 
@@ -382,9 +432,13 @@ class Window(QMainWindow):
             self.status.setText(f"请手动打开 {path}")
 
     def open_folder(self):
-        folder = self.worker.root / "Reports"
+        folder = self.base
         try:
-            folder.mkdir(parents=True, exist_ok=True)
+            if folder == self.default_folder:
+                folder.mkdir(parents=True, exist_ok=True)
+            elif not folder.is_dir():
+                self.status.setText("保存位置已不可用，请重新选择目录。")
+                return
             self.show_file(folder)
         except OSError:
             self.status.setText("无法打开报告目录，请检查写入权限")

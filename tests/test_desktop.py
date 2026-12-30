@@ -3,6 +3,8 @@
 import os
 import unittest
 from importlib.util import find_spec
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 
@@ -58,4 +60,57 @@ class TabPickerTests(unittest.TestCase):
             window.start.click()
             self.assertEqual(
                 worker.requests.get_nowait(), ("prepare", ("2", "3", "auto"))
+            )
+
+    def test_output_picker(self):
+        with (
+            patch.dict(os.environ, {"QT_QPA_PLATFORM": "offscreen"}),
+            TemporaryDirectory() as root,
+        ):
+            from ui_compare.desktop import (
+                QApplication,
+                QFileDialog,
+                QMessageBox,
+                Window,
+                Worker,
+            )
+
+            app = QApplication.instance() or QApplication([])
+            worker = Worker(Path(root))
+            window = Window(worker)
+            self.addCleanup(window.deleteLater)
+            destination = Path(root) / "保存目录"
+            destination.mkdir()
+            with patch.object(
+                QFileDialog, "getExistingDirectory", return_value=str(destination)
+            ):
+                window.browse.click()
+            app.processEvents()
+            with patch.object(window, "show_file") as show:
+                window.folder.click()
+                show.assert_called_once_with(destination)
+            reopened = Window(worker)
+            self.addCleanup(reopened.deleteLater)
+            self.assertEqual(reopened.base, destination)
+            reopened.reset.click()
+            self.assertEqual(reopened.base, Path(root) / "Reports")
+            window.tabs([("a", "旧版"), ("b", "新版")], ("a", "b"))
+            window.run_name.setText("../wrong")
+            window.start.click()
+            self.assertTrue(worker.requests.empty())
+            window.run_name.setText("订单 01")
+            window.start.click()
+            self.assertEqual(worker.requests.get_nowait()[0], "prepare")
+            self.assertFalse(window.browse.isEnabled())
+            self.assertFalse(window.run_name.isEnabled())
+
+            def accept(box):
+                self.assertIn(str(destination / "订单 01"), box.informativeText())
+                next(b for b in box.buttons() if b.text() == "确认并采集").click()
+
+            with patch.object(QMessageBox, "exec", accept):
+                worker.events.put(("prepare", ("page", [])))
+                window.receive()
+            self.assertEqual(
+                worker.requests.get_nowait(), ("capture", (destination / "订单 01",))
             )
