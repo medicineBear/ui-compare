@@ -139,3 +139,76 @@ class TabPickerTests(unittest.TestCase):
                     ),
                 ),
             )
+
+    def test_mask_profile_controls(self):
+        with (
+            patch.dict(os.environ, {"QT_QPA_PLATFORM": "offscreen"}),
+            TemporaryDirectory() as root,
+        ):
+            from PySide6.QtCore import QTimer
+
+            from ui_compare.desktop import (
+                MaskDialog,
+                QApplication,
+                QInputDialog,
+                QMessageBox,
+                Window,
+                Worker,
+            )
+
+            app = QApplication.instance() or QApplication([])
+
+            def create():
+                window = Window(Worker(Path(root)))
+                self.addCleanup(window.deleteLater)
+                return window
+
+            first = create()
+            dialog = MaskDialog(first)
+            self.assertFalse(dialog.load_button.isEnabled())
+            dialog.time.setCurrentIndex(2)
+            dialog.dates.setChecked(True)
+            dialog.editor.setPlainText("SO-{数字}")
+            with patch.object(QInputDialog, "getText", return_value=("订单", True)):
+                dialog.save_button.click()
+            self.assertEqual(dialog.names.currentText(), "订单")
+            dialog.reject()
+            self.assertEqual(first.time_mode.currentData(), "off")
+            second = create()
+
+            def use_saved():
+                d = app.activeModalWidget()
+                d.load_button.click()
+                d.apply()
+
+            QTimer.singleShot(0, use_saved)
+            second.mask_button.click()
+            self.assertEqual(second.time_mode.currentData(), "time")
+            self.assertEqual(
+                second.value_masks, {"dates": True, "rules": ["SO-{数字}"]}
+            )
+            editor = MaskDialog(second)
+            with patch.object(QInputDialog, "getText", return_value=("销售", True)):
+                editor.rename_button.click()
+            editor.editor.setPlainText("流水号{编号}")
+            with patch.object(
+                QMessageBox, "question", return_value=QMessageBox.StandardButton.No
+            ):
+                editor.load_button.click()
+                self.assertEqual(editor.editor.toPlainText(), "流水号{编号}")
+                editor.update_button.click()
+                editor.delete_button.click()
+            self.assertEqual(
+                editor.profiles.items["销售"]["valueMasks"], second.value_masks
+            )
+            with patch.object(
+                QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes
+            ):
+                editor.update_button.click()
+                self.assertEqual(
+                    MaskDialog(second).profiles.items["销售"]["valueMasks"]["rules"],
+                    ["流水号{编号}"],
+                )
+                editor.delete_button.click()
+            self.assertEqual(MaskDialog(second).names.count(), 0)
+            self.assertFalse(editor.update_button.isEnabled())

@@ -8,7 +8,7 @@ import uuid
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFilter
 
 MAX_AREA = 12_000_000
 SIDES = ("before", "after")
@@ -110,6 +110,21 @@ def corner_mask(shape, corners):
     return clipped
 
 
+def mask_pixels(data):
+    """只吸收紧邻标记色的粉色混合像素，避免扩大到普通文字和背景。"""
+    solid = (data == [255, 0, 251]).all(axis=2)
+    if not solid.any():
+        return solid
+    # 只从原始色块向外检查一圈，不递归扩张。
+    nearby = np.asarray(
+        Image.fromarray(solid.astype(np.uint8)).filter(ImageFilter.MaxFilter(3))
+    )
+    y, x = np.nonzero((nearby != 0) & ~solid)
+    red, green, blue = data[y, x].astype(np.int16).T
+    solid[y, x] = (np.minimum(red, blue) > green + 3) & (np.abs(red - blue) <= 12)
+    return solid
+
+
 def assemble(folder, entry):
     """坐标相同的像素只计一次，冲突部分不参加比较。"""
     check_size(entry["size"])
@@ -130,7 +145,7 @@ def assemble(folder, entry):
             area = np.s_[y : y + im.height, x : x + im.width]
             data = np.asarray(im.convert("RGB"))
         visible = ~corner_mask(data.shape[:2], t.get("corners", []))
-        masked[area] |= (data == [255, 0, 251]).all(axis=2)
+        masked[area] |= mask_pixels(data)
         unstable[area] |= clear[area] & visible & (rgb[area] != data).any(axis=2)
         np.copyto(rgb[area], data, where=visible[:, :, None])
         clear[area] |= visible

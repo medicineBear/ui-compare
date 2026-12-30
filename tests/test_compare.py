@@ -146,3 +146,21 @@ class CompareTests(unittest.TestCase):
             save_json(self.path / side / "snapshot.json", snap)
         row = compare(self.path)["regions"][0]
         self.assertEqual((row["comparablePixels"], row["changed"]), (6, 1))
+
+    def test_blended_edges_only_one_pixel(self):
+        # 两侧不同宽度的标记，半透明粉边不应参与比较。
+        for side, width in zip(SIDES, (1, 2)):
+            snap = snapshot("edge", side)
+            entry = region((6, 3))
+            image = Image.new("RGB", (6, 3), "white")
+            image.paste(MASK, (0, 0, width, 2))
+            image.putpixel((width, 0), (255, 127, 253))
+            image.putpixel((width, 2), (246, 121, 249))
+            if side == "after":
+                image.putpixel((2, 1), (0, 0, 0))
+                image.putpixel((3, 0), (255, 127, 253))
+            tile(self.path / side, entry, image, 0, 0)
+            snap["regions"]["test"] = entry
+            save_json(self.path / side / "snapshot.json", snap)
+        row = compare(self.path)["regions"][0]
+        self.assertEqual((row["comparablePixels"], row["changed"]), (11, 2))
