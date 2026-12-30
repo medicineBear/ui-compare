@@ -46,7 +46,12 @@ MEASURE = """e => {
  let l=Math.max(0,x), t=Math.max(0,y), r=Math.min(innerWidth,x+w), d=Math.min(innerHeight,y+h);
  for(let a=e;a;a=a.parentElement || a.getRootNode().host){
    const s=getComputedStyle(a);
-   if(s.transform!=='none' || parseFloat(s.zoom || 1)!==1 || s.rotate && s.rotate!=='none'
+   // 居中弹窗常用 translate(-50%, -50%)，边界矩形已包含平移。
+   if(s.transform!=='none'){
+     const m=new DOMMatrixReadOnly(s.transform);
+     if(!m.is2D || m.a!==1 || m.d!==1 || m.b!==0 || m.c!==0) throw Error('transform');
+   }
+   if(parseFloat(s.zoom || 1)!==1 || s.rotate && s.rotate!=='none'
      || s.scale && s.scale!=='none') throw Error('transform');
    const q=a.getBoundingClientRect(), ax=q.left+a.clientLeft, ay=q.top+a.clientTop;
    // 记录实际裁剪边界的圆角；滚动条占用的空间不缩小圆角所在的边框盒。
@@ -286,7 +291,10 @@ def preserve(page, snap):
 
 
 def scan(page, config, side, rule, snap, folder, guard, budget):
+    from .dialog import require_inside
+
     frame, loc = locate(page, rule)
+    require_inside(config.get("_dialogs", {}).get(side), frame, loc)
     if not loc.evaluate("e => e===document.scrollingElement"):
         loc.scroll_into_view_if_needed()
     insets = rule.get("insets", [0] * 4)
@@ -366,6 +374,8 @@ def collect(pages, config, path):
     def moved(*_):
         nav.append(True)
 
+    from .dialog import check
+
     def guard():
         if time.monotonic() > deadline:
             raise StopRun("任务已超时")
@@ -373,6 +383,7 @@ def collect(pages, config, path):
             if nav or p.is_closed() or p.url != url or tuple(p.frames) != frames:
                 raise StopRun("绑定页面或框架已变化，请重新确认页面")
             validate_frames(p, allowed | {origin(config[s])})
+            check(p, config, s)
 
     for page in pages:
         for event in ("framenavigated", "framedetached", "frameattached"):
@@ -385,15 +396,20 @@ def collect(pages, config, path):
             guard()
             snap = snaps[side]
             snap["env"] = env
-            entry = region([env["width"], env["height"]])
-            snap["regions"][VIEW] = entry
-            image, _ = stable(
-                page,
-                config,
-                side,
-                lambda: {"clip": (0, 0, env["width"], env["height"])},
-                guard,
-            )
+            root = config.get("_dialogs", {}).get(side)
+
+            def viewport(root=root, page=page):
+                if root is not None:
+                    return rectangle(page.main_frame, root, [0] * 4)
+                return {"clip": (0, 0, env["width"], env["height"])}
+
+            image, meta = stable(page, config, side, viewport, guard)
+            entry = region(image.size)
+            if root is not None:
+                entry["bounds"] = meta["bounds"]
+                if image.size != tuple(meta["window"]):
+                    entry["issues"].append("弹窗被视口裁剪")
+            snap["regions"]["弹窗视口" if root is not None else VIEW] = entry
             tile(path / side, entry, image, 0, 0)
             budget[0] -= 1
         for side, page in zip(SIDES, pages):
@@ -401,7 +417,9 @@ def collect(pages, config, path):
             snap = snaps[side]
             guard()
             with preserve(page, snap):
-                if not config.get("regions"):
+                if not config.get("regions") and not (
+                    config.get("_dialogs") and "discoveryIssues" in config
+                ):
                     snap["errors"].append("仅采集初始视口，未指定滚动区域")
                 for rule in config.get("regions", []):
                     guard()
@@ -461,7 +479,7 @@ def read_config(file):
                 {"key": f"Manual-{old}", "before": before, "after": after}
             )
         config["pending"] = list(pending.values())
-    keys = {VIEW}
+    keys = {VIEW, "弹窗视口"}
     for rule in config.get("regions", []):
         key = rule["key"]
         if (
@@ -520,18 +538,19 @@ def run_edge(
     discover_only=False,
     complex_demo=False,
     login_demo=False,
+    dialog_demo=False,
     auto=False,
 ):
     from playwright.sync_api import sync_playwright
 
     history = {}
-    if login_demo:
+    if login_demo or dialog_demo:
         from . import login_demo as simulation
 
         if not (
             demo and complex_demo and cdp_port is None and config == simulation.config()
         ):
-            raise StopRun("模拟登录仅限内置订单测试")
+            raise StopRun("模拟操作仅限内置订单测试")
     with sync_playwright() as pw:
         owned = []
         try:
@@ -556,11 +575,13 @@ def run_edge(
                     )
                     owned.append(ctx)
                     if login_demo:
-                        history[side] = simulation.fixture(ctx, side)
+                        history[side] = simulation.fixture(
+                            ctx, side, dialog=dialog_demo
+                        )
                     elif complex_demo:
                         from .orders import fixture
 
-                        fixture(ctx)
+                        fixture(ctx, dialog=dialog_demo)
                     elif demo:
                         browser_fixture(ctx)
                     page = ctx.pages[0] if ctx.pages else ctx.new_page()
@@ -579,6 +600,18 @@ def run_edge(
 
                 prepare(pages, owned, config, discover_only=discover_only)
                 config = {**config, "_confirmed": True}
+            from .dialog import bind
+
+            if dialog_demo:
+                for page, side in zip(pages, SIDES):
+                    page.get_by_role("button", name="查看订单详情", exact=True).click()
+                    if page.url != config[side]:
+                        raise StopRun("打开弹窗时 URL 发生变化")
+                config = {**config, "scope": "dialog"}
+            for page, side in zip(pages, SIDES):
+                if origin(page.url) != origin(config[side]):
+                    raise StopRun("页面来源与配置不符，检查登录状态")
+            config = bind(pages, config)
             if discover_only or auto or "regions" not in config:
                 from .discovery import discover
 
@@ -586,7 +619,7 @@ def run_edge(
                 if complex_demo:
                     from .benchmark import verify
 
-                    result = verify(pages, config, path)
+                    result = verify(pages, config, path, dialog=dialog_demo)
                     if discover_only or not result["passed"]:
                         return result
                 elif discover_only:

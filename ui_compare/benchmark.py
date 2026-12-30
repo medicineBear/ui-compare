@@ -11,7 +11,9 @@ EXPECTED = {"east", "west", "paid", "returns", "invoice", "events", "timeline"}
 REVIEW = {"before": {"a", "b", "removed"}, "after": {"a", "b", "added"}}
 
 
-def grade(mapping, truth):
+def grade(mapping, truth, dialog=False):
+    expected = {"detail", "east"} if dialog else EXPECTED
+    review = {s: set() for s in SIDES} if dialog else REVIEW
     correct, wrong = [], []
     for pair in mapping["regions"]:
         x, y = pair["candidates"]
@@ -22,7 +24,7 @@ def grade(mapping, truth):
             "match": pair["match"],
             "key": pair["key"],
         }
-        if left == right and left in EXPECTED:
+        if left == right and left in expected:
             correct.append(record)
         else:
             wrong.append(record)
@@ -30,16 +32,16 @@ def grade(mapping, truth):
         s: [truth[s][p["id"]] for p in mapping["pending"] if p["side"] == s]
         for s in SIDES
     }
-    missed = sorted(EXPECTED - {p["before"] for p in correct})
+    missed = sorted(expected - {p["before"] for p in correct})
     passed = not (wrong or missed or mapping["discoveryIssues"]) and len(
         correct
-    ) == len(EXPECTED)
+    ) == len(expected)
     for s in SIDES:
-        passed &= Counter(pending[s]) == Counter(REVIEW[s])
-        passed &= Counter(truth[s].values()) == Counter(EXPECTED | REVIEW[s])
+        passed &= Counter(pending[s]) == Counter(review[s])
+        passed &= Counter(truth[s].values()) == Counter(expected | review[s])
     return {
         "passed": passed,
-        "expected": len(EXPECTED),
+        "expected": len(expected),
         "correct": correct,
         "wrong": wrong,
         "missed": missed,
@@ -48,7 +50,7 @@ def grade(mapping, truth):
     }
 
 
-def verify(pages, mapping, path):
+def verify(pages, mapping, path, dialog=False):
     inventory = json.loads((path / "discovery.json").read_text(encoding="utf-8"))
     truth = {}
     for side, page in zip(SIDES, pages):
@@ -56,13 +58,14 @@ def verify(pages, mapping, path):
         for item in inventory[side]["regions"]:
             _, loc = locate(page, item)
             truth[side][item["id"]] = loc.get_attribute("data-oracle") or "unexpected"
-    result = grade(mapping, truth)
+    result = grade(mapping, truth, dialog)
+    result["dialog"] = dialog
     result["candidates"] = truth
     result["names"] = NAMES
     for side, depth in zip(SIDES, (3, 4)):
         frames = inventory[side]["frames"]
         if (
-            len(frames) != 1 + depth * 2
+            len(frames) != 1 + depth * (1 if dialog else 2)
             or max(len(f["frames"]) for f in frames) != depth
         ):
             result["passed"] = False
@@ -72,7 +75,7 @@ def verify(pages, mapping, path):
     print(
         "配对验收",
         "通过" if result["passed"] else "未通过",
-        f"正确 {len(result['correct'])}/7，误配 {len(result['wrong'])}，漏配 {len(result['missed'])}",
+        f"正确 {len(result['correct'])}/{result['expected']}，误配 {len(result['wrong'])}，漏配 {len(result['missed'])}",
     )
     for p in result["correct"] + result["wrong"]:
         print(
@@ -116,7 +119,9 @@ def render_score(path, result):
                 f"<tr><td>{label('before', item['before'])}</td><td>{label('after', item['after'])}</td><td>{escape(item['match'])}</td><td>{verdict}</td></tr>"
             )
     html.append(
-        "</table></section><section><h2>待确认区域</h2><p>两张同名复核表无法唯一定位，旧版预留单和新版调拨单没有对应区域。预期每侧各保留三项。</p>"
+        "</table></section><section><h2>待确认区域</h2><p>仅验收弹窗正文与仓库表格，预期无待确认区域。</p>"
+        if result.get("dialog")
+        else "</table></section><section><h2>待确认区域</h2><p>两张同名复核表无法唯一定位，旧版预留单和新版调拨单没有对应区域。预期每侧各保留三项。</p>"
     )
     for side, title in zip(SIDES, ("旧版", "新版")):
         html.append(

@@ -19,9 +19,9 @@ def login_page(side):
     </main>""")
 
 
-def fixture(context, side):
+def fixture(context, side, dialog=False):
     root = base(side)
-    files = pages(side)
+    files = pages(side, dialog=dialog)
     history = []
 
     def respond(route):

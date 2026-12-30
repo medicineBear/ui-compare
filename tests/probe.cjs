@@ -47,3 +47,33 @@ console.log('DOM probe checks passed');
 const linked=add('div',root,398,176,644,278,{'aria-labelledby':'dynamic-42424'},{overflowX:'auto',overflowY:'auto'});
 document.getElementById=id=>id==='dynamic-42424'?{innerText:'已收款'}:null;
 assert.equal(probe().regions.at(-1).label,'已收款');
+
+// A dialog may itself scroll. Its background siblings must not be discovered.
+const modal=add('dialog',root,500,360,500,700,{}, {overflowY:'auto'});
+const childFrame=add('iframe',modal,400,220);
+modal.querySelectorAll=()=>[childFrame];
+const scoped=probe(modal);
+assert.equal(scoped.regions.length,1);
+assert.match(scoped.regions[0].selector, /dialog/);
+assert.equal(scoped.frames.length,1);
+const stateCode=fs.readFileSync(path.join(__dirname,'../ui_compare/dialog.js'),'utf8');
+let visibleDialogs=[];
+const select=vm.runInNewContext(stateCode,{
+  document:{querySelectorAll:()=>visibleDialogs},innerWidth:1280,innerHeight:900
+});
+modal.checkVisibility=()=>true;
+modal.contains=()=>false;
+const empty=select({});
+visibleDialogs=[modal];
+assert.equal(select({expected:empty}),false);
+const active=select({});
+assert.equal(select({expected:active}),true);
+visibleDialogs=[{...modal}];
+assert.equal(select({expected:active}),false);
+visibleDialogs.push(modal);
+assert.equal(select({expected:active}),false);
+modal.contains=e=>e===visibleDialogs[0];
+assert.equal(select({}).root,visibleDialogs[0]);
+visibleDialogs=[];
+assert.equal(select({expected:active}),false);
+console.log('Dialog isolation and transition checks passed');

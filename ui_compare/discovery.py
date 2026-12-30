@@ -12,7 +12,7 @@ from .core import SIDES, save_json
 PROBE = Path(__file__).with_name("discover.js").read_text(encoding="utf-8")
 
 
-def inspect_page(page, allowed):
+def inspect_page(page, allowed, root=None):
     frames, candidates, issues = [], [], []
     visited = set()
 
@@ -41,7 +41,7 @@ def inspect_page(page, allowed):
                 )
                 return
         try:
-            data = frame.evaluate(PROBE)
+            data = (root if not chain and root is not None else frame).evaluate(PROBE)
         except BrowserError:
             node["status"] = "unavailable"
             issues.append(f"框架 {len(frames) - 1} 无法读取")
@@ -84,7 +84,7 @@ def inspect_page(page, allowed):
             )
 
     walk(page.main_frame, [], (), True)
-    if set(page.frames) != visited:
+    if root is None and set(page.frames) != visited:
         issues.append("框架树变化或存在无法定位的子框架，请在加载完成后重新扫描")
     return frames, candidates, issues
 
@@ -162,6 +162,8 @@ def match(old, new):
 
 
 def discover(pages, config, folder):
+    from .dialog import check as check_dialog
+
     allowed = {origin(u) for u in config.get("allow", [])}
     inventory = {}
     candidates = []
@@ -172,7 +174,10 @@ def discover(pages, config, folder):
     baseline = preflight(pages, check)
     for page, side in zip(pages, SIDES):
         page.bring_to_front()
-        frames, items, issues = inspect_page(page, allowed | {origin(config[side])})
+        check_dialog(page, config, side)
+        frames, items, issues = inspect_page(
+            page, allowed | {origin(config[side])}, config.get("_dialogs", {}).get(side)
+        )
         candidates.append(items)
         problems.extend(f"{side} {reason}" for reason in issues)
         inventory[side] = {
@@ -191,6 +196,8 @@ def discover(pages, config, folder):
         pages, check
     ):
         raise StopRun("扫描期间页面已变化，请重新发现")
+    for page, side in zip(pages, SIDES):
+        check_dialog(page, config, side)
     pairs, pending = match(*candidates)
     result = {
         **config,
@@ -200,9 +207,8 @@ def discover(pages, config, folder):
     }
     save_json(folder / "discovery.json", inventory)
     # 不将地址中的查询参数和片段复制到新的文件。
-    exported = result.copy()
+    exported = {k: v for k, v in result.items() if not k.startswith("_")}
     exported.pop("bindings", None)
-    exported.pop("_confirmed", None)
     for side in SIDES:
         url = urlsplit(result[side])
         exported[side] = url._replace(query="", fragment="").geturl()

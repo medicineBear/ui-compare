@@ -104,7 +104,7 @@ def prepare(pages, contexts, config, *, discover_only=False, ask=None):
             continue
         action = "发现区域（不截图）" if discover_only else "采集"
         answer = ask(
-            f"请核对两页均为正确业务画面、记录和权限一致，确认脱敏与只读操作。输入 YES {action}，回车重新检查，q 取消："
+            f"如需比较弹窗，请先在两侧打开同一弹窗。请核对两页均为正确业务画面、记录和权限一致，确认脱敏与只读操作。输入 YES {action}，回车重新检查，q 取消："
         ).strip()
         if answer.lower() == "q":
             raise KeyboardInterrupt

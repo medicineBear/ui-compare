@@ -41,6 +41,7 @@ NAMES = {
     "b": "人工复核 B",
     "removed": "旧版预留单",
     "added": "新版调拨单",
+    "detail": "详情正文",
 }
 CSS = """
 *{box-sizing:border-box}
@@ -174,7 +175,7 @@ def config():
     }
 
 
-def pages(side, inline=False):
+def pages(side, inline=False, dialog=False):
     """同一组模板可输出本地预览，或通过 Edge 路由产生多来源页面。"""
     files = {}
     new = side == "after"
@@ -204,16 +205,32 @@ def pages(side, inline=False):
             cards.append(table(k, side))
     tabs = "订单中心　　仓库管理　　客户档案"
     actions = "导出清单　　新建调拨" if new else "打印清单　　导出清单"
+    popup = ""
+    if dialog:
+        lines = "".join(
+            f"<p>12-{i + 10}　订单流转记录　 /　节点 {i + 1:02}</p>" for i in range(12)
+        )
+        popup = f"""
+        <style>dialog{{width:520px;padding:20px;border:0;color:#162d43}}
+        dialog::backdrop{{background:#102d4380}}
+        dialog button{{float:right}}dialog iframe{{margin:auto}}
+        [data-oracle=detail]{{height:320px;overflow:auto;padding:0 12px}}</style>
+        <button style="position:fixed;right:30px;top:80px" onclick="document.querySelector('dialog').showModal()">查看订单详情</button>
+        <dialog aria-label="订单详情"><button onclick="this.closest('dialog').close()">关闭</button>
+        <h2>订单详情　 /　华东仓</h2>
+        <div data-oracle="detail" aria-label="详情正文">{lines}{frame("east")}<p>已加载全部记录</p></div></dialog>"""
     files[base(side)] = document(f"""
       <nav><b>澄川商贸</b><strong>运营工作台</strong>{tabs}<small>华中运营部　 /　林沐</small></nav>
       <main><header><div><h1>订单处理中心</h1><small>业务日 2026-12-30　　全部渠道　 /　全部仓库</small></div>
       <span>{actions}</span></header><section>{"".join(cards)}</section>
-      <footer>共 8 个订单分组　　金额单位 CNY <span>演示数据　 /　{"升级后" if new else "升级前"}</span></footer></main>""")
+      <footer>共 8 个订单分组　　金额单位 CNY <span>演示数据　 /　{"升级后" if new else "升级前"}</span></footer></main>{popup}""")
     return files
 
 
-def fixture(context):
-    files = {url: html for side in SIDES for url, html in pages(side).items()}
+def fixture(context, dialog=False):
+    files = {
+        url: html for side in SIDES for url, html in pages(side, dialog=dialog).items()
+    }
 
     def respond(route):
         html = files.get(route.request.url)

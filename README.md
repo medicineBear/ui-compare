@@ -35,6 +35,22 @@ uv run python -m ui_compare complex-demo --login
 
 检查任务目录中的 `login.json`。预期 passed 为 true，旧版步骤是 login → home → orders，新版是 login → orders。随后继续验证复杂页面配对和截图。只验证登录和配对时加 `--match-only`。若当前机器无法启动 Edge，可用 `uv run --locked --offline python -m unittest tests.test_login_demo tests.test_session -v` 运行模拟测试，前提是项目依赖已安装。该演示不验证实际公司单点登录或网络策略。
 
+## 同一 URL 下的弹窗
+
+在本地模拟登录，自动打开订单详情，验证 URL 保持不变，再采集弹窗。也可去掉 `--login`，直接从订单页开始。
+
+```shell
+uv run python -m ui_compare complex-demo --login --dialog
+```
+
+预期在 `matching.html` 中看到 2 对匹配、0 项待确认。旧版弹窗内有 3 层 iframe，新版有 4 层，背景订单卡片应全部排除。`report.html` 应有弹窗视口、纵向滚动的详情正文、双向滚动的华东仓表格三个区域。表格在正文首屏下方，新版第 7 行状态改为“需复核”。可附加 `--match-only` 只验证配对，或单独运行 `complex-demo --dialog --preview` 输出可手动打开弹窗的离线页面。
+
+真实业务中，主页面和弹窗分两次运行。使用同一组入口 URL 执行 `uv run python -m ui_compare capture scene.local.json --auto`。登录后先回车，等程序回到目标页。看到 YES 提示时，在两侧手动打开同一记录的弹窗，等待 iframe 和数据加载完成再输入 YES。程序不会自动点击业务按钮。关闭弹窗后可另跑主页面。
+
+- 默认 `"scope": "auto"` 检查顶层文档内可见的原生 dialog、role 为 dialog 或 alertdialog、aria-modal 为 true 的元素。嵌套时选最内层。多个独立弹窗、仅一侧有弹窗、双方明确标注的标题不同，或检测到弹窗关闭、替换时停止。标题缺失时请人工核对记录。
+- 专门验收弹窗时建议设置 `"scope": "dialog"`，防止两侧都漏开。只验收主页面可设 `"scope": "page"`。自动配置会保留本次范围。普通 div 模拟且无语义标记的弹窗，可增加 `"dialogSelector": {"before": ".old-window", "after": ".new-window"}` 指向弹窗外框，内部仍自动发现。
+- 支持顶层弹窗包含跨域及嵌套 iframe。所有框架仍执行来源许可与脱敏检查，包括背景框架。弹窗本身位于 iframe 内、独立浏览器窗口、系统提示框暂不支持自动识别。父级只显示局部内容时请检查报告中的裁剪提示。
+
 ## 复杂订单工作台验收
 
 直接在仓库根目录执行，无需配置业务地址或手写区域。测试用 Playwright 路由提供两套 .test 域名的合成页面，拦截其他请求。全程不连接实际订单系统。

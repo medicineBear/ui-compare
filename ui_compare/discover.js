@@ -1,4 +1,4 @@
-() => {
+(scope = null) => {
   // 一次读取当前文档的开放 DOM，不触发滚动、点击或业务事件。
   const root = document.scrollingElement;
   const all = [];
@@ -8,7 +8,9 @@
       if (e.shadowRoot) visit(e.shadowRoot);
     }
   }
-  visit(document);
+  if (scope) all.push(scope);
+  visit(scope || document);
+  if (scope?.shadowRoot) visit(scope.shadowRoot);
   const attrs = ['data-testid', 'data-test', 'data-component-code', 'data-region', 'data-qa'];
   const token = v => v && /^[a-zA-Z_][a-zA-Z0-9_-]{0,63}$/.test(v)
     && !/\d{4}|[0-9a-f]{8}|^(?:dynamic|generated|ext-gen|ember|react-|ng-)/i.test(v);

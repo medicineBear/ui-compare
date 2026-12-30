@@ -31,6 +31,9 @@ def parser():
     complex_cmd.add_argument(
         "--login", action="store_true", help="先验证本地模拟登录及目标页恢复"
     )
+    complex_cmd.add_argument(
+        "--dialog", action="store_true", help="验证同一 URL 下的订单详情弹窗"
+    )
     mode = complex_cmd.add_mutually_exclusive_group()
     mode.add_argument(
         "--preview", action="store_true", help="只输出可离线查看的双版本页面"
@@ -99,7 +102,8 @@ def main(argv=None):
                 for side in SIDES:
                     page = path / f"{side}.html"
                     page.write_text(
-                        pages(side, inline=True)[base(side)], encoding="utf-8"
+                        pages(side, inline=True, dialog=args.dialog)[base(side)],
+                        encoding="utf-8",
                     )
                     print(page.resolve())
                 return 0
@@ -109,6 +113,7 @@ def main(argv=None):
                 demo=True,
                 complex_demo=True,
                 login_demo=args.login,
+                dialog_demo=args.dialog,
                 discover_only=args.match_only,
                 headless=args.headless,
             )
@@ -142,7 +147,11 @@ def main(argv=None):
             if clean and any(
                 r["key"] == east and r["changed"] for r in result["regions"]
             ):
-                print("预设待确认项符合预期，已检出华东仓变化")
+                print(
+                    "弹窗验收通过，已检出华东仓变化"
+                    if args.dialog
+                    else "预设待确认项符合预期，已检出华东仓变化"
+                )
                 return 0
             print("采集存在额外异常或未检出华东仓变化，请核对报告")
             return 2
