@@ -114,3 +114,68 @@ cell.colSpan=2;
 timeProbe({...options,dates:false,rules:['同步{日期}','{列}订单号']});
 assert.deepEqual(matched(),['2026-12-30']);
 console.log('Custom mask checks passed');
+
+// 诊断和手动点选共用同一节点身份，不能把相同位置的新节点当作原弹窗。
+modal.hasAttribute=k=>k==='open';
+visibleDialogs=[modal];
+const info=select({diagnose:true});
+assert.equal(info.count,1);
+assert.equal(info.items[0].width,500);
+assert.equal(info.items[0].reason,'dialog[open]');
+assert.equal(info.items[0].frames,1);
+visibleDialogs=[];
+modal.isConnected=true;
+const chosen=select({manual:modal});
+assert.equal(chosen.details.reason,'手动点选');
+assert.equal(select({manual:modal,expected:chosen}),true);
+modal.isConnected=false;
+assert.equal(select({manual:modal,expected:chosen}),false);
+modal.isConnected=true;
+visibleDialogs=[modal];
+assert.equal(select({manual:modal,expected:chosen}),false);
+
+const pickerCode=fs.readFileSync(path.join(__dirname,'../ui_compare/picker.js'),'utf8');
+const listeners=new Map();
+const pickerWindow={addEventListener(key,fn,{signal}){
+  listeners.set(key,fn);
+  signal.addEventListener('abort',()=>listeners.delete(key));
+}};
+const body={append(){}};
+let removed=false;
+const overlay={style:{},attachShadow:()=>({append(){}}),setAttribute(){},showPopover(){},remove(){removed=true;}};
+const outside=add('div',body,720,560);
+const inner=add('iframe',outside,420,230);
+for(const node of [outside,inner]){
+  node.matches=()=>false;
+  node.isConnected=true;
+}
+let created=false;
+const pick=vm.runInNewContext(pickerCode,{
+  document:{body,createElement(){
+    if (created) return {style:{}};
+    created=true;
+    return overlay;
+  },querySelectorAll:()=>[],elementsFromPoint:()=>[overlay,inner,outside]},
+  window:pickerWindow,AbortController,setTimeout,clearTimeout,getComputedStyle:e=>e.style
+});
+function fire(type,extra={}){
+  let blocked=false;
+  listeners.get(type)({type,clientX:10,clientY:80,button:0,preventDefault(){blocked=true;},stopImmediatePropagation(){},...extra});
+  assert.ok(blocked);
+}
+const picked=pick('旧版');
+fire('pointermove');
+fire('wheel',{deltaY:-1});
+fire('click');
+assert.equal(picked.status,'picked');
+assert.equal(picked.root,outside);
+picked.dispose();
+assert.ok(removed);
+assert.equal(listeners.size,0);
+created=false;
+const cancelled=pick('新版');
+fire('keydown',{key:'Escape'});
+assert.equal(cancelled.status,'cancelled');
+cancelled.dispose();
+assert.equal(listeners.size,0);
+console.log('Dialog diagnosis and manual picker checks passed');

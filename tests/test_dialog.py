@@ -132,3 +132,109 @@ class DialogTests(unittest.TestCase):
             ),
             0,
         )
+
+    def test_diagnostics_for_one_sided_popup(self):
+        self.pages[0].evaluate.return_value = {
+            "count": 1,
+            "items": [
+                {
+                    "tag": "div",
+                    "reason": "role=dialog",
+                    "width": 680,
+                    "height": 420,
+                    "frames": 1,
+                    "label": "订单详情",
+                }
+            ],
+        }
+        self.pages[1].evaluate.return_value = {"count": 0, "items": []}
+        text = dialog.diagnose(self.pages)
+        for value in ("旧版", "新版", "680 × 420", "role=dialog", "订单详情", "未识别"):
+            self.assertIn(value, text)
+        for page in self.pages:
+            page.screenshot.assert_not_called()
+
+    def test_manual_nested_discovery(self):
+        pages = [nested(self.config[s], ".grid") for s in ("before", "after")]
+        for i, page in enumerate(pages):
+            picker, expected, root, details = Mock(), Mock(), Mock(), Mock()
+            picker.evaluate.return_value = "picked"
+            picker.get_property.return_value.as_element.return_value = root
+            root.evaluate.return_value = page.main_frame.evaluate.return_value
+            details.json_value.return_value = {
+                "reason": "手动点选",
+                "tag": "div",
+                "width": 600,
+                "height": 400,
+                "frames": 1,
+                "label": f"PRIVATE{i}",
+            }
+            expected.get_properties.return_value = {"details": details}
+            page.evaluate_handle.side_effect = [picker, expected]
+            page.frames.append(Mock())
+        config = dialog.bind_manual(
+            pages, {**self.config, "allow": ["https://child.test"]}
+        )
+        self.assertEqual(config["scope"], "dialog")
+        self.assertIn("PRIVATE1", config["_selection"][1])
+        result = discover(pages, config, self.path)
+        self.assertEqual(len(result["regions"]), 1)
+        for side, page in zip(("before", "after"), pages):
+            self.assertEqual(len(result["regions"][0][side]["frames"]), 2)
+            page.main_frame.evaluate.assert_not_called()
+            page.frames[-1].evaluate.assert_not_called()
+        exported = browser.read_config(self.path / "scene.auto.local.json")
+        with self.assertRaisesRegex(browser.StopRun, "手动选区"):
+            dialog.bind(pages, exported)
+        for f in self.path.glob("*.json"):
+            self.assertNotIn("PRIVATE", f.read_text(encoding="utf-8"))
+        pages[0].evaluate.return_value = False
+        with self.assertRaisesRegex(browser.StopRun, "旧版弹窗状态发生变化"):
+            dialog.check(pages[0], config, "before")
+
+    def test_picker_cancel_cleanup(self):
+        page = self.pages[0]
+        picker = page.evaluate_handle.return_value
+        picker.evaluate.return_value = "cancelled"
+        with self.assertRaisesRegex(browser.StopRun, "取消"):
+            dialog.bind_manual(self.pages, self.config)
+        picker.evaluate.assert_called_with("p => p.dispose()")
+        picker.dispose.assert_called_once()
+        self.pages[1].evaluate_handle.assert_not_called()
+
+    @unittest.skipUnless(os.getenv("UI_COMPARE_EDGE") == "1", "需 Edge")
+    def test_picker_edge(self):
+        from playwright.sync_api import sync_playwright
+
+        from ui_compare.discovery import inspect_page
+
+        with sync_playwright() as pw:
+            edge = pw.chromium.launch(channel="msedge", headless=True)
+            page = edge.new_page()
+            page.route(
+                "https://a.test/**",
+                lambda route: route.fulfill(
+                    content_type="text/html",
+                    body="""
+            <style>section{position:fixed;left:50px;top:50px;width:400px;height:260px;overflow:auto}
+            aside{height:10px;overflow:auto}</style>
+            <aside><div style="height:500px"></div></aside>
+            <section onclick="window.clicked=true"><button>details</button>
+            <iframe srcdoc="<div style='height:800px'>frame</div>"></iframe>
+            <div style="height:500px"></div></section>""",
+                ),
+            )
+            page.goto("https://a.test/")
+            picker = page.evaluate_handle(dialog.PICKER, "旧版")
+            page.mouse.move(60, 60)
+            page.mouse.click(60, 60)
+            self.assertEqual(picker.evaluate("p=>p.status"), "picked")
+            node = picker.get_property("root").as_element()
+            picker.evaluate("p=>p.dispose()")
+            self.assertTrue(node.evaluate("e=>e.matches('section') && !window.clicked"))
+            frames, items, issues = inspect_page(page, {browser.origin(page.url)}, node)
+            self.assertFalse(issues)
+            self.assertEqual(len(frames), 2)
+            self.assertEqual(len(items), 2)
+            self.assertEqual({i["kind"] for i in items}, {"document", "element"})
+            edge.close()

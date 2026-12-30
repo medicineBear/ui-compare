@@ -14,6 +14,7 @@ uv pip install --python "%PY%" -r packaging_win\requirements.txt || goto fail
   --name UICompare --paths . ^
   --add-data "ui_compare\discover.js:ui_compare" ^
   --add-data "ui_compare\dialog.js:ui_compare" ^
+  --add-data "ui_compare\picker.js:ui_compare" ^
   --add-data "ui_compare\time_ranges.js:ui_compare" ^
   --add-binary "%UV_PROJECT_ENVIRONMENT%\Lib\site-packages\playwright\driver\node.exe:playwright/driver" ^
   --collect-data playwright packaging_win\entry.py || goto fail

@@ -134,7 +134,14 @@ class Desk:
             "_confirmed": True,
             **{s: p.url for s, p in zip(SIDES, pages)},
         }
-        config = dialog.bind(pages, config)
+        if scope == "manual":
+            config = dialog.bind_manual(pages, config)
+            for key in (left, right):
+                self.selected(key)
+            extras, inline, notices = sources(pages)
+            config.update(allow=extras, _inline=inline)
+        else:
+            config = dialog.bind(pages, config)
         self.pending = (left, right, config)
         return config["scope"], extras + notices
 
@@ -210,8 +217,11 @@ class Desk:
             return self.refresh()
         if command == "focus":
             self.selected(*args).bring_to_front()
+        elif command == "diagnose":
+            return dialog.diagnose([self.selected(k) for k in args])
         elif command == "prepare":
-            return self.prepare(*args)
+            scope, extras = self.prepare(*args)
+            return scope, extras, self.pending[2].get("_selection", [])
         elif command == "capture":
             return self.capture(*args)
         else:
@@ -258,6 +268,14 @@ class Worker(Thread):
                         with listening(self.progress):
                             result = self.desk.execute(pw, command, args)
                         self.events.put((command, result))
+                    except dialog.DialogMismatch as exc:
+                        try:
+                            details = self.desk.execute(pw, "diagnose", args[:2])
+                        except StopRun, BrowserError:
+                            details = "页面已变化，请刷新标签页后重新诊断。"
+                        self.events.put(
+                            ("dialog_mismatch", str(exc) + "\n\n" + details)
+                        )
                     except DisplayMismatch as exc:
                         self.events.put(("mismatch", str(exc)))
                     except StopRun as exc:

@@ -212,3 +212,48 @@ class TabPickerTests(unittest.TestCase):
                 editor.delete_button.click()
             self.assertEqual(MaskDialog(second).names.count(), 0)
             self.assertFalse(editor.update_button.isEnabled())
+
+    def test_diagnose_and_switch_to_manual(self):
+        with (
+            patch.dict(os.environ, {"QT_QPA_PLATFORM": "offscreen"}),
+            TemporaryDirectory() as root,
+        ):
+            from ui_compare.desktop import QApplication, QMessageBox, Window, Worker
+
+            app = QApplication.instance() or QApplication([])
+            worker = Worker(Path(root))
+            window = Window(worker)
+            self.addCleanup(window.deleteLater)
+            self.assertFalse(window.diagnose.isEnabled())
+            window.tabs([("a", "旧"), ("b", "新")], ("a", "b"))
+            window.diagnose.click()
+            self.assertEqual(worker.requests.get_nowait(), ("diagnose", ("a", "b")))
+
+            def manual(box):
+                self.assertIn("旧版", box.text())
+                next(b for b in box.buttons() if b.text() == "切换到手动点选").click()
+
+            with patch.object(QMessageBox, "exec", manual):
+                worker.events.put(("diagnose", "旧版 1 个，新版 0 个"))
+                window.receive()
+            self.assertEqual(window.scope.currentData(), "manual")
+            with patch.object(
+                QMessageBox, "question", return_value=QMessageBox.StandardButton.Ok
+            ):
+                window.start.click()
+            self.assertEqual(
+                worker.requests.get_nowait(), ("prepare", ("a", "b", "manual"))
+            )
+
+            def back(box):
+                self.assertIn("680 × 420", box.informativeText())
+                next(b for b in box.buttons() if b.text() == "返回").click()
+
+            with patch.object(QMessageBox, "exec", back):
+                worker.events.put(
+                    ("prepare", ("dialog", [], ["旧版 680 × 420", "新版 680 × 420"]))
+                )
+                window.receive()
+            self.assertTrue(worker.requests.empty())
+            self.assertTrue(window.start.isEnabled())
+            app.processEvents()

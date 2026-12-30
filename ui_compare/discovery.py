@@ -234,6 +234,9 @@ def discover(pages, config, folder):
     # 不将地址中的查询参数和片段复制到新的文件。
     exported = {k: v for k, v in result.items() if not k.startswith("_")}
     exported.pop("bindings", None)
+    # 手动绑定的 DOM 节点不能跨浏览器会话复用。
+    if config.get("_selection"):
+        exported["requiresDialogSelector"] = True
     if exported.get("valueMasks", {}).get("rules"):
         exported["valueMasks"] = {"dates": exported["valueMasks"].get("dates", False)}
         exported["requiresValueMasks"] = True
