@@ -132,3 +132,17 @@ class CompareTests(unittest.TestCase):
         self.assertEqual(
             main(["images", str(png), str(png), "--output", str(self.base)]), 0
         )
+
+    def test_custom_mask_union(self):
+        for side, width in zip(SIDES, (1, 2)):
+            snap = snapshot("example", side)
+            entry = region((4, 3))
+            image = Image.new("RGB", (4, 3), "white")
+            image.paste(MASK, (0, 0, width, 3))
+            if side == "after":
+                image.putpixel((2, 1), (0, 0, 0))
+            tile(self.path / side, entry, image, 0, 0)
+            snap["regions"]["test"] = entry
+            save_json(self.path / side / "snapshot.json", snap)
+        row = compare(self.path)["regions"][0]
+        self.assertEqual((row["comparablePixels"], row["changed"]), (6, 1))

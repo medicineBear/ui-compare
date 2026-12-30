@@ -135,6 +135,7 @@ def assemble(folder, entry):
         np.copyto(rgb[area], data, where=visible[:, :, None])
         clear[area] |= visible
         covered[area] = True
+    unstable &= ~masked
     valid = clear & ~unstable & ~masked
     rgb[~valid] = [210, 216, 224]
     return rgb, valid, int(covered.sum()), int(unstable.sum())

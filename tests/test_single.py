@@ -206,3 +206,56 @@ class SingleTests(unittest.TestCase):
             raise RuntimeError("screenshot failed")
         self.assertEqual(frame.evaluate.call_args.args[1], name)
         self.assertIn("delete", frame.evaluate.call_args.args[0])
+
+    def test_custom_mask_reporting(self):
+        self.config["valueMasks"] = {
+            "dates": True,
+            "rules": ["PRIVATE123", "编号{数字}"],
+        }
+        for page in self.pages:
+            page.main_frame.evaluate.return_value = {"hits": [0, 2]}
+        browser.collect(self.pages, self.config, self.path)
+        result = compare(self.path)
+        self.assertEqual(result["valueMasks"]["before"]["hits"], [0, 2])
+        html = (self.path / "report.html").read_text(encoding="utf-8")
+        self.assertIn("未匹配 第 1 条", html)
+        self.assertNotIn("PRIVATE123", html + str(result))
+
+    def test_mask_validation(self):
+        for rule in ("{数字}", "{列}", "前{编号}后", "{abc}", 123):
+            with self.assertRaises(browser.StopRun):
+                browser.mask_options({"valueMasks": {"rules": [rule]}})
+
+    @unittest.skipUnless(os.getenv("UI_COMPARE_EDGE") == "1", "需本机 Edge")
+    def test_rendered_custom_masks(self):
+        from playwright.sync_api import sync_playwright
+
+        with sync_playwright() as pw:
+            edge = pw.chromium.launch(channel="msedge", headless=True)
+            self.check_value_render(edge)
+            edge.close()
+
+    def check_value_render(self, edge):
+        page = edge.new_page()
+
+        def render(i, amount):
+            page.set_content(
+                f'<div>2026-10-0{i} 流水号：AB-00{i} 金额 {amount}</div><iframe srcdoc="<span>SO-00{i}</span>"></iframe>'
+            )
+            config = {
+                "valueMasks": {"rules": ["流水号{编号}", "SO-{数字}"], "dates": True},
+                "_maskHits": {"before": set()},
+            }
+            image, _ = browser.stable(
+                page, config, "before", lambda: {"clip": (0, 0, 500, 190)}, lambda: None
+            )
+            self.assertEqual(config["_maskHits"]["before"], {0, 1, 2})
+            self.assertIn(bytes((255, 0, 251)), image.tobytes())
+            self.assertTrue(
+                all(f.evaluate("CSS.highlights.size===0") for f in page.frames)
+            )
+            return image.tobytes()
+
+        first = render(1, 200)
+        self.assertEqual(first, render(2, 200))
+        self.assertNotEqual(first, render(2, 201))

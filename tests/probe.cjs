@@ -80,17 +80,37 @@ console.log('Dialog isolation and transition checks passed');
 
 // 仅比较时间值的范围，不把日期、周围文字、无效时间或普通 HH:mm 当成时钟。
 const timeScript=fs.readFileSync(path.join(__dirname,'../ui_compare/time_ranges.js'),'utf8');
+let extra=[];
 const clockText={data:'同步 2026-12-30 09:13:01 已处理 9:25:56 / 12:00 / 24:01:03 / 11:77:09 / 15:10:65'};
 const registry=new Map();
 const timeProbe=vm.runInNewContext(timeScript,{
   CSS:{highlights:registry}, Highlight:Set, NodeFilter:{SHOW_TEXT:4,SHOW_ELEMENT:1},
   document:{
-    createTreeWalker:()=>{const nodes=[clockText,{data:'08:09:12',parentElement:{closest:()=>true}}];return {nextNode:()=>nodes.shift()};},
+    createTreeWalker:()=>{const nodes=[clockText,...extra,{data:'08:09:12',parentElement:{closest:()=>true}}];return {nextNode:()=>nodes.shift()};},
     createRange:()=>({setStart(n,i){this.start=i;},setEnd(n,i){this.text=n.data.slice(this.start,i);}})
   }
 });
 for(const [mode,expected] of [['seconds',['01','56']],['time',['09:13:01','9:25:56']]]){
-  assert.equal(timeProbe({name:'test',mode}),true);
+  assert.ok(timeProbe({name:'test',mode}));
   assert.deepEqual(Array.from(registry.get('test'),r=>r.text),expected);
 }
 console.log('Clock range checks passed');
+const field={closest:()=>null};
+const header={cells:[{textContent:'订单号',tagName:'TH',cellIndex:0,colSpan:1,rowSpan:1}]};
+const table={rows:[header]};
+const cell={closest:q=>q==='td'?cell:q==='table'?table:null,cellIndex:0,colSpan:1,rowSpan:1};
+table.rows.push({cells:[cell]});
+extra=[
+  {data:'2026年1月2日 2026/01/03 2026.1.5 2026-13-30 金额 9900 SO-１２3 [a].*'},
+  {data:'流水号：',parentElement:{nextElementSibling:field,closest:()=>null}},
+  {data:'AB-123',parentElement:field},
+  {data:'SE-999',parentElement:cell}
+];
+const options={name:'custom',mode:'off',dates:true,rules:['流水号{编号}','SO-{数字}','[a].*','{列}订单号','未出现{数字}']};
+assert.deepEqual(Array.from(timeProbe(options).hits).sort(),[0,1,2,3,4]);
+const matched=()=>Array.from(registry.get('custom'),r=>r.text);
+assert.deepEqual(matched(),['2026-12-30','2026年1月2日','2026/01/03','2026.1.5','１２3','[a].*','AB-123','SE-999']);
+cell.colSpan=2;
+timeProbe({...options,dates:false,rules:['同步{日期}','{列}订单号']});
+assert.deepEqual(matched(),['2026-12-30']);
+console.log('Custom mask checks passed');

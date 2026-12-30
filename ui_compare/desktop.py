@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
     QComboBox,
+    QDialog,
     QFileDialog,
     QFrame,
     QHBoxLayout,
@@ -19,6 +20,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMainWindow,
     QMessageBox,
+    QPlainTextEdit,
     QProgressBar,
     QPushButton,
     QTableWidget,
@@ -28,6 +30,7 @@ from PySide6.QtWidgets import (
 )
 
 from .core import run_path
+from .value_masks import mask_count, normalize_masks
 from .workbench import Worker, data_dir
 
 STYLE = """
@@ -164,7 +167,7 @@ class Window(QMainWindow):
         ):
             self.time_mode.addItem(title, mode)
         self.time_mode.setToolTip(
-            "识别如 09:12:34 的文本。只忽略秒数保留 09:12，忽略时分秒保留日期。"
+            "识别如 09:12:34 的文本。只忽略秒数保留 09:12，日期可在自定义遮挡中单独设置。"
         )
         settings.addWidget(self.time_mode)
         self.switch = button("互换", self.swap)
@@ -192,6 +195,9 @@ class Window(QMainWindow):
         self.run_name.setPlaceholderText("留空自动命名，例如 20261230-110642-78209f52")
         self.run_name.setClearButtonEnabled(True)
         naming.addWidget(self.run_name, 1)
+        self.value_masks = normalize_masks()
+        self.mask_button = button("自定义遮挡", self.edit_masks)
+        naming.addWidget(self.mask_button)
         self.auto = QCheckBox("自动打开报告")
         self.auto.setChecked(True)
         naming.addWidget(self.auto)
@@ -222,6 +228,66 @@ class Window(QMainWindow):
         self.timer.timeout.connect(self.receive)
         self.timer.start(60)
 
+    def edit_masks(self):
+        dialog = QDialog(self)
+        dialog.setWindowTitle("自定义遮挡")
+        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        layout = QVBoxLayout(dialog)
+        dates = QCheckBox(
+            "忽略全部日期（2026-12-30、2026/12/30、2026.12.30、2026年12月30日）"
+        )
+        dates.setChecked(self.value_masks["dates"])
+        layout.addWidget(dates)
+        layout.addWidget(
+            label("每行一条，旧版和新版同时生效。字段名和前缀保留参与对比。")
+        )
+        layout.addWidget(
+            label(
+                "流水号{编号}    遮挡流水号后的 AB-123 等编号\nSO-{数字}        只遮挡 SO- 后的数字\n业务日{日期}    只遮挡指定字段的日期\n{列}订单号        遮挡简单表格中该列的数据文字\n也可直接填写固定文字，所有匹配处都会遮挡。",
+                "hint",
+            )
+        )
+        editor = QPlainTextEdit()
+        editor.setPlainText("\n".join(self.value_masks["rules"]))
+        editor.setPlaceholderText("例如：流水号{编号}")
+        layout.addWidget(editor)
+        layout.addWidget(
+            label("仅本次打开工具期间保留。请在报告中核对匹配情况和灰色范围。", "hint")
+        )
+        actions = row(layout)
+
+        def clear():
+            dates.setChecked(False)
+            editor.clear()
+
+        def apply():
+            try:
+                options = normalize_masks(
+                    {
+                        "dates": dates.isChecked(),
+                        "rules": [
+                            line
+                            for line in editor.toPlainText().splitlines()
+                            if line.strip()
+                        ],
+                    }
+                )
+            except ValueError as exc:
+                QMessageBox.warning(dialog, "请检查遮挡规则", str(exc))
+                return
+            self.value_masks = options
+            count = mask_count(options)
+            self.mask_button.setText(
+                f"自定义遮挡（{count}）" if count else "自定义遮挡"
+            )
+            dialog.accept()
+
+        actions.addWidget(button("清空", clear))
+        actions.addStretch()
+        actions.addWidget(button("取消", dialog.reject))
+        actions.addWidget(button("应用", apply, True))
+        dialog.exec()
+
     def controls(self, *_):
         idle = not self.busy and not self.failed
         for widget in (
@@ -230,6 +296,7 @@ class Window(QMainWindow):
             self.refresh,
             self.scope,
             self.time_mode,
+            self.mask_button,
             self.table,
             self.browse,
             self.reset,
@@ -366,14 +433,19 @@ class Window(QMainWindow):
         msg.setTextFormat(Qt.TextFormat.PlainText)
         msg.setText("即将对比" + ("当前弹窗" if scope == "dialog" else "主页面"))
         msg.setInformativeText(
-            f"旧版  {names[0]}\n新版  {names[1]}\n\n时间  {self.time_mode.currentText()}\n保存到  {self.destination}\n\n需额外授权的框架来源\n{details}\n\n请确认记录一致、有权采集以上来源。工具会自动滚动并尝试恢复位置。输入控件会遮盖，其他业务文字可能保存在本机报告中。"
+            f"旧版  {names[0]}\n新版  {names[1]}\n\n时间  {self.time_mode.currentText()}\n自定义遮挡  {mask_count(self.value_masks)} 项\n保存到  {self.destination}\n\n需额外授权的框架来源\n{details}\n\n请确认记录一致、有权采集以上来源。工具会自动滚动并尝试恢复位置。输入控件会遮盖，其他业务文字可能保存在本机报告中。"
         )
         yes = msg.addButton("确认并采集", QMessageBox.ButtonRole.AcceptRole)
         no = msg.addButton("返回", QMessageBox.ButtonRole.RejectRole)
         msg.setDefaultButton(no)
         msg.exec()
         if msg.clickedButton() == yes:
-            self.send("capture", self.destination, self.time_mode.currentData())
+            self.send(
+                "capture",
+                self.destination,
+                self.time_mode.currentData(),
+                self.value_masks,
+            )
         else:
             self.status.setText("未开始采集")
 

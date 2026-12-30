@@ -138,11 +138,13 @@ class Desk:
         self.pending = (left, right, config)
         return config["scope"], extras + notices
 
-    def capture(self, destination=None, ignore_time="off"):
+    def capture(self, destination=None, ignore_time="off", value_masks=None):
         if not self.pending:
             raise StopRun("请重新选择并确认页面")
         left, right, config = self.pending
         config["ignoreTime"] = ignore_time
+        if value_masks:
+            config["valueMasks"] = value_masks
         self.pending = None
         start = time.monotonic()
         update("检查页面和框架", 2)

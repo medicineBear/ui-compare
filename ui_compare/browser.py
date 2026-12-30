@@ -13,6 +13,7 @@ from PIL import Image, ImageChops
 
 from .core import MASK, SIDES, grid, region, save_json, snapshot, tile
 from .demo import browser_fixture
+from .value_masks import mask_count, normalize_masks
 
 VIEW = "初始视口"
 # 页面 CSS 指定的字体属于待比较的 UI，不能用 body.fontFamily 判定浏览器环境。
@@ -341,23 +342,29 @@ TIME_RANGES = Path(__file__).with_name("time_ranges.js").read_text(encoding="utf
 
 
 @contextmanager
-def time_style(page, mode):
-    if mode == "off":
+def time_style(page, mode, options=None, hits=None):
+    options = options or {}
+    if mode == "off" and not mask_count(options):
         yield None
         return
-    if mode not in ("seconds", "time"):
+    if mode not in ("off", "seconds", "time"):
         raise StopRun("ignoreTime 必须是 off、seconds 或 time")
     name = "ui-compare-" + uuid4().hex
     frames = []
     try:
         for frame in page.frames:
-            if not frame.evaluate(TIME_RANGES, {"mode": mode, "name": name}):
+            result = frame.evaluate(
+                TIME_RANGES, {"mode": mode, "name": name, **options}
+            )
+            if not result:
                 raise MaskFailure(
-                    "当前浏览器不支持时间标记，请更新 Edge 或关闭忽略时间。"
+                    "当前浏览器不支持文字遮挡，请更新 Edge 或关闭时间和自定义遮挡。"
                 )
             frames.append(frame)
-        # 在截图阶段用同色块替代字形，保留位置和占位。缺失/移动仍能检出。
-        yield f"::highlight({name}) {{ color:#d2d8e0; background-color:#d2d8e0; text-shadow:none; }}"
+            if hits is not None and isinstance(result, dict):
+                hits.update(result["hits"])
+        # 与控件遮挡共用标记色，拼图时排除任一侧遮挡的像素。
+        yield f"::highlight({name}) {{ color:{MASK}; background-color:{MASK}; text-shadow:none; }}"
     finally:
         for frame in frames:
             if not frame.is_detached():
@@ -374,7 +381,10 @@ def stable(page, config, side, measure, guard):
             last = None
             continue
         before = measure()
-        with time_style(page, config.get("ignoreTime", "off")) as style:
+        hits = set()
+        with time_style(
+            page, config.get("ignoreTime", "off"), config.get("valueMasks"), hits
+        ) as style:
             data = page.screenshot(
                 scale="css",
                 caret="hide",
@@ -398,6 +408,8 @@ def stable(page, config, side, measure, guard):
             and last[0] == after
             and not ImageChops.difference(last[1], image).getbbox()
         ):
+            if "_maskHits" in config:
+                config["_maskHits"][side].update(hits)
             return image, after
         last = (after, image)
     raise Unstable("图像或边界未稳定，未保存该块")
@@ -528,7 +540,19 @@ def scan(page, config, side, rule, snap, folder, guard, budget):
         )
 
 
+def mask_options(config):
+    try:
+        options = normalize_masks(config.get("valueMasks"))
+    except ValueError as exc:
+        raise StopRun(str(exc)) from None
+    if config.get("requiresValueMasks") and not options["rules"]:
+        raise StopRun("自动配置已省略遮挡原文，请补填 valueMasks.rules")
+    return options
+
+
 def collect(pages, config, path):
+    options = mask_options(config)
+    config = {**config, "valueMasks": options, "_maskHits": {s: set() for s in SIDES}}
     nav = []
     bound = [(p.url, tuple(p.frames)) for p in pages]
     allowed = {side: allowed_sources(config, side) for side in SIDES}
@@ -659,6 +683,12 @@ def collect(pages, config, path):
                 raise StopRun("业务状态或显示环境已改变，本次采集作废")
         guard()
         for s in SIDES:
+            if mask_count(options):
+                snaps[s]["valueMasks"] = {
+                    "dates": options["dates"],
+                    "ruleCount": len(options["rules"]),
+                    "hits": sorted(config["_maskHits"][s]),
+                }
             save_json(path / s / "snapshot.json", snaps[s])
     except StopRun, KeyboardInterrupt:
         for s in SIDES:
@@ -673,6 +703,8 @@ def collect(pages, config, path):
 
 def read_config(file):
     config = json.loads(Path(file).read_text(encoding="utf-8"))
+    if "valueMasks" in config or config.get("requiresValueMasks"):
+        config["valueMasks"] = mask_options(config)
     for side in SIDES:
         origin(config[side])
     if config.get("bindings"):

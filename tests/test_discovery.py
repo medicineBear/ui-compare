@@ -159,3 +159,12 @@ class DiscoveryTests(unittest.TestCase):
         rule = read_config(self.folder / "scene.auto.local.json")["regions"][0]["after"]
         self.assertEqual(rule["insets"], [40, 100, 0, 0])
         self.assertEqual(len(rule["frames"]), 2)
+
+    def test_mask_rules_not_exported(self):
+        self.config["valueMasks"] = {"dates": True, "rules": ["PRIVATE900"]}
+        result = discover(self.pages, self.config, self.folder)
+        self.assertEqual(result["valueMasks"], self.config["valueMasks"])
+        file = self.folder / "scene.auto.local.json"
+        self.assertNotIn("PRIVATE900", file.read_text(encoding="utf-8"))
+        with self.assertRaisesRegex(StopRun, "补填"):
+            read_config(file)

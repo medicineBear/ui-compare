@@ -57,9 +57,23 @@ def render(path, result):
     mode = result.get("ignoreTime", "off")
     if mode != "off":
         target = "秒数" if mode == "seconds" else "时分秒"
-        html.append(
-            f"<p>时间过滤已开启 · 识别到的{target}以浅灰色块显示，日期和周围文字仍参与对比。</p>"
-        )
+        html.append(f"<p>时间过滤已开启 · 识别到的{target}以浅灰色块显示。</p>")
+    for side, title in (("before", "旧版"), ("after", "新版")):
+        info = result.get("valueMasks", {}).get(side)
+        if info:
+            hits = set(info["hits"])
+            count = int(info["ruleCount"])
+            missing = [f"第 {i} 条" for i in range(1, count + 1) if i not in hits]
+            if info["dates"] and 0 not in hits:
+                missing.insert(0, "日期")
+            status = "未匹配 " + "、".join(missing) if missing else "全部匹配"
+            summary = "全部日期" if info["dates"] else ""
+            if count:
+                summary += ("及 " if summary else "") + f"{count} 条规则"
+            css = ' class="warn"' if missing else ""
+            html.append(
+                f"<p{css}>{title}自定义遮挡 · {summary} · {status}（按页面文字统计，请核对灰色范围）</p>"
+            )
     counts = result.get("singleCounts", {})
     if any(counts.values()):
         html.append(

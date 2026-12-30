@@ -188,6 +188,11 @@ def compare(path, threshold=12, started=None):
         "scenario": old["scenario"],
         "threshold": threshold,
         "ignoreTime": old.get("ignoreTime", "off"),
+        "valueMasks": {
+            s: snap["valueMasks"]
+            for s, snap in snapshots.items()
+            if "valueMasks" in snap
+        },
         "engine": "OpenCV" if cv2 is not None else "NumPy / 单包围框",
         "status": "partial" if partial else "complete",
         "singleCounts": {

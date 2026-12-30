@@ -99,6 +99,22 @@ class TabPickerTests(unittest.TestCase):
             window.start.click()
             self.assertTrue(worker.requests.empty())
             window.run_name.setText("订单 01")
+            from PySide6.QtCore import QTimer
+            from PySide6.QtWidgets import QCheckBox, QPlainTextEdit, QPushButton
+
+            def configure():
+                dialog = app.activeModalWidget()
+                dialog.findChild(QCheckBox).setChecked(True)
+                dialog.findChild(QPlainTextEdit).setPlainText(
+                    "流水号{编号}\n流水号{编号}"
+                )
+                next(
+                    b for b in dialog.findChildren(QPushButton) if b.text() == "应用"
+                ).click()
+
+            QTimer.singleShot(0, configure)
+            window.mask_button.click()
+            self.assertIn("2", window.mask_button.text())
             window.time_mode.setCurrentIndex(2)
             window.start.click()
             self.assertEqual(worker.requests.get_nowait()[0], "prepare")
@@ -114,5 +130,12 @@ class TabPickerTests(unittest.TestCase):
                 window.receive()
             self.assertEqual(
                 worker.requests.get_nowait(),
-                ("capture", (destination / "订单 01", "time")),
+                (
+                    "capture",
+                    (
+                        destination / "订单 01",
+                        "time",
+                        {"dates": True, "rules": ["流水号{编号}"]},
+                    ),
+                ),
             )
