@@ -74,6 +74,17 @@ class DesktopTests(unittest.TestCase):
         with self.assertRaisesRegex(browser.StopRun, "标签页"):
             self.desk.capture()
 
+    def test_mismatch_records_reason_without_url_or_capture(self):
+        self.desk.prepare(*self.keys, "auto")
+        self.pages[1].evaluate.return_value["height"] = 28
+        with self.assertRaises(browser.DisplayMismatch):
+            self.desk.capture()
+        failure = next(self.root.rglob("failure.json")).read_text(encoding="utf-8")
+        self.assertIn("40 × 28", failure)
+        self.assertNotIn("secret", failure)
+        for page in self.pages:
+            page.screenshot.assert_not_called()
+
     def test_collect_report(self):
         for page in self.pages:
             root = popup(page)

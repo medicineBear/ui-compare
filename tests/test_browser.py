@@ -40,8 +40,34 @@ class BrowserContractTests(unittest.TestCase):
 
     def test_display_mismatch(self):
         self.pages[0].evaluate.return_value = {"width": 41, "height": 30}
-        with self.assertRaises(browser.StopRun):
+        with self.assertRaisesRegex(
+            browser.DisplayMismatch, "旧版 41 × 30，新版 40 × 30"
+        ):
             browser.preflight(self.pages, self.config)
+
+    def test_background_viewport_recovers_when_activated(self):
+        self.pages[0].evaluate.side_effect = [
+            {"width": 20, "height": 30},
+            {"width": 40, "height": 30},
+        ]
+        env, _ = browser.preflight(self.pages, self.config)
+        self.assertEqual(env["width"], 40)
+        for page in self.pages:
+            page.bring_to_front.assert_called_once()
+            page.goto.assert_not_called()
+
+    def test_environment_diagnostics(self):
+        self.pages[0].evaluate.return_value.update(
+            dpr=2, scale=1, language="zh-CN", dark=False
+        )
+        self.pages[1].evaluate.return_value.update(
+            dpr=1, scale=1.25, language="ja", dark=True
+        )
+        with self.assertRaises(browser.DisplayMismatch) as failure:
+            browser.preflight(self.pages, self.config)
+        for text in ["设备像素比", "页面缩放", "1.25", "zh-CN", "深色", "Ctrl+0"]:
+            self.assertIn(text, str(failure.exception))
+        self.assertNotIn("视口大小", str(failure.exception))
 
     def test_state_mismatch(self):
         self.config["state"] = {"selector": ".record"}

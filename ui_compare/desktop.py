@@ -302,6 +302,19 @@ class Window(QMainWindow):
                     self.confirm(value)
                 else:
                     self.status.setText("已取消")
+            elif kind == "mismatch":
+                self.progress(0)
+                self.percent.setText("已停止")
+                self.status.setText("显示环境不一致 · 调整后可重新开始对比")
+                self.controls()
+                self.raise_()
+                self.activateWindow()
+                notice = QMessageBox(self)
+                notice.setIcon(QMessageBox.Icon.Warning)
+                notice.setWindowTitle("对比已停止")
+                notice.setTextFormat(Qt.TextFormat.PlainText)
+                notice.setText(value)
+                notice.exec()
             elif kind == "capture":
                 self.report, status, verdict, count = value
                 self.progress(100)
@@ -315,6 +328,7 @@ class Window(QMainWindow):
                 if self.auto.isChecked():
                     self.show_file(self.report)
             else:
+                self.progress(0)
                 self.failed = kind == "fatal"
                 self.status.setText(value)
                 if "Edge" in value:

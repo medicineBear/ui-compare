@@ -14,10 +14,10 @@ from .core import MASK, SIDES, grid, region, save_json, snapshot, tile
 from .demo import browser_fixture
 
 VIEW = "初始视口"
+# 页面 CSS 指定的字体属于待比较的 UI，不能用 body.fontFamily 判定浏览器环境。
 ENV = """() => ({width:innerWidth,height:innerHeight,dpr:devicePixelRatio,
  scale:visualViewport.scale,language:navigator.language,
- dark:matchMedia('(prefers-color-scheme: dark)').matches,
- font:getComputedStyle(document.body).fontFamily})"""
+ dark:matchMedia('(prefers-color-scheme: dark)').matches})"""
 # 避免把 DOM、业务文本、输入值和 URL 持久化。
 POSITIONS = """() => Array.from(new Set([document.scrollingElement,
  ...(() => {
@@ -86,6 +86,10 @@ class StopRun(Exception):
     """可以安全展示的固定消息。"""
 
 
+class DisplayMismatch(StopRun):
+    """只报告浏览器环境字段，不包含业务标志、地址或 DOM 内容。"""
+
+
 class Unstable(StopRun):
     """重试耗尽，可排除本块后继续。"""
 
@@ -139,22 +143,61 @@ def state(page, config, side):
     return value
 
 
+def display_difference(old, new):
+    lines = []
+    tips = []
+    if (old["width"], old["height"]) != (new["width"], new["height"]):
+        lines.append(
+            f"视口大小（CSS 像素）  旧版 {old['width']} × {old['height']}，新版 {new['width']} × {new['height']}"
+        )
+        tips.append("把两个标签页放在同一窗口，关闭侧栏和开发者工具。")
+    for key, name in (
+        ("dpr", "设备像素比"),
+        ("scale", "页面缩放"),
+        ("language", "浏览器语言"),
+        ("dark", "系统主题"),
+    ):
+        if old.get(key) == new.get(key):
+            continue
+        left, right = old.get(key), new.get(key)
+        if key == "dark":
+            left, right = ["深色" if v else "浅色" for v in (left, right)]
+        lines.append(f"{name}  旧版 {left}，新版 {right}")
+    if any(old.get(k) != new.get(k) for k in ("width", "height", "scale", "dpr")):
+        tips.append(
+            "在两个标签页分别按 ⌘+0（Windows 用 Ctrl+0）重置缩放，并使用同一显示器。"
+        )
+    if old.get("language") != new.get("language") or old.get("dark") != new.get("dark"):
+        tips.append("统一浏览器语言和系统主题，检查是否启用了模拟模式。")
+    return "\n".join(
+        ["显示环境不一致", *lines, "", *tips, "调整后请重新点击「开始对比」。"]
+    )
+
+
 def preflight(pages, config):
     if pages[0] is pages[1]:
         raise StopRun("不能绑定同一标签页")
-    values = []
-    for page, side in zip(pages, SIDES):
-        if origin(page.url) != origin(config[side]):
-            raise StopRun("页面来源与配置不符，检查登录状态")
-        if config.get("_confirmed"):
-            from .session import ready
+    # 同一窗口的后台标签可能仍保留调整窗口前的视口。仅在不一致时逐页置前复测。
+    for retry in (False, True):
+        values = []
+        for page, side in zip(pages, SIDES):
+            if retry:
+                page.bring_to_front()
+                page.wait_for_timeout(180)
+            if origin(page.url) != origin(config[side]):
+                raise StopRun("页面来源与配置不符，检查登录状态")
+            if config.get("_confirmed"):
+                from .session import ready
 
-            if not ready(page, config[side]):
-                raise StopRun("已离开确认的业务页面，请重新登录")
-        values.append((environment(page), state(page, config, side)))
-    if values[0] != values[1]:
-        raise StopRun("显示环境或业务状态不一致")
-    return values[0]
+                if not ready(page, config[side]):
+                    raise StopRun("已离开确认的业务页面，请重新登录")
+            values.append((environment(page), state(page, config, side)))
+        (old, left), (new, right) = values
+        if left != right:
+            raise StopRun("业务状态不一致，请核对两侧记录、筛选条件和展开状态")
+        if old == new:
+            return values[0]
+    raise DisplayMismatch(display_difference(old, new))
 
 
 def validate_frames(page, allowed):

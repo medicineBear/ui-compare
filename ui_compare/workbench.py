@@ -12,9 +12,9 @@ from playwright.sync_api import Error as BrowserError
 from playwright.sync_api import sync_playwright
 
 from . import dialog
-from .browser import StopRun, collect, origin, validate_frames
+from .browser import DisplayMismatch, StopRun, collect, origin, validate_frames
 from .compare import compare
-from .core import SIDES, new_run
+from .core import SIDES, new_run, save_json
 from .discovery import discover
 from .progress import Cancelled, listening, update
 from .session import ready
@@ -135,11 +135,19 @@ class Desk:
                 raise StopRun("请完成登录并确认页面没有可见的密码框")
             dialog.check(page, config, side)
         output = new_run(self.root / "Reports")
-        config = discover(pages, config, output)
-        update(
-            f"匹配 {len(config['regions'])} 对 · 待确认 {len(config['pending'])} 项", 18
-        )
-        collect(pages, config, output)
+        try:
+            config = discover(pages, config, output)
+            update(
+                f"匹配 {len(config['regions'])} 对 · 待确认 {len(config['pending'])} 项",
+                18,
+            )
+            collect(pages, config, output)
+        except DisplayMismatch as exc:
+            save_json(
+                output / "failure.json",
+                {"reason": "display_mismatch", "message": str(exc)},
+            )
+            raise
         result = compare(output, started=start)
         return (
             output / "report.html",
@@ -215,6 +223,8 @@ class Worker(Thread):
                         with listening(self.progress):
                             result = self.desk.execute(pw, command, args)
                         self.events.put((command, result))
+                    except DisplayMismatch as exc:
+                        self.events.put(("mismatch", str(exc)))
                     except StopRun as exc:
                         self.events.put(("error", str(exc)))
                     except BrowserError:
