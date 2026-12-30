@@ -121,6 +121,44 @@ class BrowserContractTests(unittest.TestCase):
         self.assertEqual(m["clip"], (0, 120, 780, 620))
         self.assertEqual(m["offset"], [740, 450])
 
+    def test_fractional_frame_keeps_all_rows_and_origin(self):
+        loc = Mock()
+        owner = Mock()
+        frame = SimpleNamespace(
+            parent_frame=SimpleNamespace(parent_frame=None), frame_element=lambda: owner
+        )
+        for top in (80.25, 80.5, 80.75):
+            owner.evaluate.return_value = {
+                "x": 0.25,
+                "y": top,
+                "l": 0.25,
+                "t": top,
+                "r": 880.25,
+                "d": top + 660,
+            }
+            for sy in (0, 468, 1280):
+                loc.evaluate.return_value = {
+                    "x": 0,
+                    "y": 0,
+                    "w": 840,
+                    "h": 620,
+                    "width": 2440,
+                    "height": 1900,
+                    "l": 0,
+                    "t": 0,
+                    "r": 840,
+                    "d": 620,
+                    "sx": 0,
+                    "sy": sy,
+                    "rtl": False,
+                }
+                m = browser.rectangle(frame, loc, [40, 100, 0, 0])
+                self.assertEqual(m["clip"], (41, 181, 841, 701))
+                self.assertEqual(m["bounds"], [41, 181, 800, 520])
+                self.assertEqual(m["offset"], [0, sy])
+        owner.evaluate.return_value["d"] = 695.75
+        self.assertEqual(browser.rectangle(frame, loc, [40, 100, 0, 0])["clip"][3], 695)
+
     def test_viewport_only_explicitly_partial(self):
         browser.collect(self.pages, self.config, self.path)
         self.assertEqual(compare(self.path)["status"], "partial")

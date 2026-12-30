@@ -166,7 +166,15 @@ def rectangle(frame, loc, insets):
         l, t = max(p["l"], l + p["x"]), max(p["t"], t + p["y"])
         r, d = min(p["r"], r + p["x"]), min(p["d"], d + p["y"])
         frame = frame.parent_frame
-    clip = math.ceil(l), math.ceil(t), math.floor(r), math.floor(d)
+    # 框架原点可能落在小数 CSS 像素上。截图从首个完整像素开始，
+    # 未裁剪时按 clientWidth/Height 保留整块，避免两端向内取整丢一行。
+    origin_x, origin_y = math.ceil(x), math.ceil(y)
+    clip = (
+        math.ceil(l),
+        math.ceil(t),
+        origin_x + w if math.isclose(r, x + w, abs_tol=1e-6) else math.floor(r),
+        origin_y + h if math.isclose(d, y + h, abs_tol=1e-6) else math.floor(d),
+    )
     if clip[0] >= clip[2] or clip[1] >= clip[3]:
         raise StopRun("没有可见内容")
     return {
@@ -174,8 +182,11 @@ def rectangle(frame, loc, insets):
         "window": [w, h],
         "clip": clip,
         "scroll": [m["sx"], m["sy"]],
-        "bounds": [round(x), round(y), w, h],
-        "offset": [round(m["sx"] + clip[0] - x), round(m["sy"] + clip[1] - y)],
+        "bounds": [origin_x, origin_y, w, h],
+        "offset": [
+            round(m["sx"]) + clip[0] - origin_x,
+            round(m["sy"]) + clip[1] - origin_y,
+        ],
     }
 
 
