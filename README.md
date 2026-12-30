@@ -1,4 +1,54 @@
-# UI Compare PoC
+# UI Compare V0.3
+
+桌面版面向 Windows x64。操作者在本机 Edge 中选择业务画面，工具对绑定的两个标签页自动发现、滚动截图、比较并生成 HTML 报告。原有命令行仍可使用。
+
+## Windows 构建
+
+构建机需要 Windows x64、64 位 Python 3.12、uv、可访问项目 Nexus 的网络。请在项目根目录打开 PowerShell，执行以下命令。
+
+```powershell
+.\build-windows.cmd
+```
+
+脚本创建独立的 `.venv-win-build`，通过 uv 按 `uv.lock` 同步核心依赖，再从项目 Nexus 安装 [桌面依赖](requirements-desktop.txt) 和 [打包依赖](packaging_win/requirements.txt)。桌面和打包工具的直接版本单独固定，传递依赖在构建时解析。脚本先跑单元测试和桌面自检，再用 PyInstaller 打包单文件，并运行 EXE 自检。看到 `Verified` 后取用 `dist\UICompare.exe`。构建失败时请保留终端错误，不要分发旧产物。
+
+自检覆盖窗口创建、标签选择与互换、Playwright 驱动启动、采集脚本加载、合成图像对比和报告生成。自检不会打开真实 Edge。发布到其他机器前，请在目标 Windows 上完成下方演示验收。EXE 未签名，分发需遵守公司软件策略。使用机器需安装 Microsoft Edge，无需单独安装 Python、uv 或 Chromium。
+
+## 桌面操作
+
+1. 双击 `UICompare.exe`，点击「打开 Edge」。工具使用本机 Edge 和独立用户目录，通过 Playwright 管理该窗口，不监听调试端口，也不接管日常 Edge。
+2. 在该窗口手动打开两个 HTTP(S) 标签页，登录并查询到相同业务记录。两页共享 Cookie。如登录互相覆盖，请暂用命令行的独立会话采集。
+3. 点击「刷新标签页」，选择旧版和新版。列表显示序号、标题及来源。即使 URL 完全相同，也能通过「定位」核对标签页，通过「互换」调整方向。关闭或跳转后请刷新。
+4. 保持「自动识别页面或弹窗」，或指定「仅主页面」「仅当前弹窗」。两边都打开目标弹窗后再比较，无需填写 URL 或选择器。
+5. 点击「开始对比」，核对页面、记录、权限和额外框架来源后确认。采集中不要切换、调整窗口大小或操作页面。两侧显示环境须一致。每次比较都会重新发现区域。
+6. 查看进度和结果。取消在当前浏览器调用或图像处理步骤结束后的检查点生效。工具尝试恢复原滚动位置。中途写出的分块可能保留。部分完成时请检查漏采区域和遮挡提示。
+7. 保留 Edge 窗口即可连续比较不同业务状态。退出工具会关闭其专用窗口，登录有效期取决于业务系统。
+
+报告保存在 `%LOCALAPPDATA%\UICompare\Reports`，独立 Edge 配置在 `%LOCALAPPDATA%\UICompare\EdgeProfile`。输入控件和标记为私密的元素自动遮盖。普通业务文字、图片、路径仍可能含敏感信息。不要共享浏览器配置目录。需要额外遮盖、特殊弹窗选择器或手工配对时，请使用下方命令行配置。
+
+### 无业务环境验收
+
+点击「打开演示页」会在两个新标签中加载本地合成订单，自动选好旧版和新版。请求拦截仅作用于这两个演示标签。演示后请关闭这两个标签，另开业务页。
+
+- 直接对比工作台，预期匹配 7 对，刻意设计的 6 个单侧待确认候选会使报告显示部分完成。建议将窗口可用宽度调至至少 1280 CSS 像素。
+- 两侧分别点击「查看订单详情」，保持 URL 不变，再点「开始对比」。预期识别弹窗，匹配 2 对，报告含弹窗视口、详情正文和华东仓表格。检查第 7 行状态差异及滚动位置恢复。
+- 关闭一侧弹窗再次比较，预期阻止采集。恢复一致后测试取消、重复比较和报告目录。
+
+### 开发运行
+
+```powershell
+uv run --locked --with-requirements requirements-desktop.txt python -m ui_compare.desktop
+```
+
+在有图形桌面及 Edge 的测试机，还可单独执行自动化演示验收。此测试使用临时配置目录。
+
+```powershell
+$env:UI_COMPARE_DESKTOP_EDGE="1"
+uv run --locked python -m unittest tests.test_workbench.DesktopTests.test_local_orders -v
+Remove-Item Env:UI_COMPARE_DESKTOP_EDGE
+```
+
+## 命令行 PoC
 
 在 Edge 中对比两套低代码页面。按业务区域把截图映射到内容坐标，查看旧版、新版、差异图及局部放大图。设计依据见 [V0.2](docs/UI_Compare_Design_V0.2.md)。首轮只回答“配置范围内哪里变了、哪里没采到”。是否属于缺陷仍需人工判断。
 

@@ -1,0 +1,237 @@
+"""桌面任务。所有 Playwright 对象只在同一个后台线程使用。"""
+
+import os
+import sys
+import time
+from pathlib import Path
+from queue import Empty, SimpleQueue
+from threading import Event, Thread
+from urllib.parse import urlsplit
+
+from playwright.sync_api import Error as BrowserError
+from playwright.sync_api import sync_playwright
+
+from . import dialog
+from .browser import StopRun, collect, origin, validate_frames
+from .compare import compare
+from .core import SIDES, new_run
+from .discovery import discover
+from .progress import Cancelled, listening, update
+from .session import ready
+
+
+def data_dir():
+    if sys.platform == "win32":
+        return Path(os.environ["LOCALAPPDATA"]) / "UICompare"
+    return Path.home() / ".ui-compare"
+
+
+def site(url):
+    origin(url)
+    parsed = urlsplit(url)
+    return f"{parsed.scheme}://{parsed.netloc}"
+
+
+def sources(pages):
+    extra = set()
+    for page in pages:
+        for frame in page.frames:
+            if frame.url not in ("about:blank", "about:srcdoc") and origin(
+                frame.url
+            ) != origin(page.url):
+                extra.add(site(frame.url))
+    return sorted(extra)
+
+
+class Desk:
+    def __init__(self, root):
+        self.root = root
+        self.context = None
+        self.tabs = {}
+        self.pending = None
+
+    def open(self, pw):
+        if self.context and self.context.pages:
+            self.context.pages[0].bring_to_front()
+        else:
+            try:
+                self.context = pw.chromium.launch_persistent_context(
+                    str(self.root / "EdgeProfile"),
+                    channel="msedge",
+                    headless=False,
+                    no_viewport=True,
+                    timeout=20000,
+                )
+            except BrowserError:
+                raise StopRun(
+                    "无法启动 Edge。请检查本机 Edge、专用目录占用及公司浏览器策略。"
+                ) from None
+            self.context.set_default_timeout(5000)
+        return self.refresh()
+
+    def refresh(self):
+        self.pending = None
+        if not self.context or not self.context.pages:
+            raise StopRun("请先打开专用 Edge 窗口")
+        # 同步事件队列，避免读到用户刚刚关闭的标签页。
+        self.context.pages[0].wait_for_timeout(20)
+        self.tabs = {}
+        labels = []
+        for page in self.context.pages:
+            url = page.url
+            try:
+                host = site(url)
+                title = " ".join(page.title().split())[:80]
+            except (BrowserError, StopRun, ValueError):
+                continue
+            if page.is_closed() or page.url != url:
+                continue
+            token = str(id(page))
+            self.tabs[token] = (page, url)
+            labels.append(
+                (token, f"{len(labels) + 1}   {title or '未命名页面'}    ·    {host}")
+            )
+        return labels
+
+    def selected(self, key):
+        if key not in self.tabs:
+            raise StopRun("请刷新并选择标签页")
+        page, url = self.tabs[key]
+        if not page.is_closed():
+            page.wait_for_timeout(0)
+        if page.is_closed() or page.url != url:
+            raise StopRun("标签页已关闭或地址已改变，请刷新后重新选择")
+        return page
+
+    def prepare(self, left, right, scope):
+        self.pending = None
+        if left == right:
+            raise StopRun("请选择两个不同的标签页")
+        pages = [self.selected(k) for k in (left, right)]
+        extras = sources(pages)
+        config = {
+            "scenario": "桌面页面对比",
+            "scope": scope,
+            "allow": extras,
+            "_confirmed": True,
+            **{s: p.url for s, p in zip(SIDES, pages)},
+        }
+        config = dialog.bind(pages, config)
+        self.pending = (left, right, config)
+        return config["scope"], extras
+
+    def capture(self):
+        if not self.pending:
+            raise StopRun("请重新选择并确认页面")
+        left, right, config = self.pending
+        self.pending = None
+        start = time.monotonic()
+        update("检查页面和框架", 2)
+        pages = [self.selected(k) for k in (left, right)]
+        for side, page in zip(SIDES, pages):
+            validate_frames(page, {origin(u) for u in [config[side], *config["allow"]]})
+        for side, page in zip(SIDES, pages):
+            if not ready(page, config[side]):
+                raise StopRun("请完成登录并确认页面没有可见的密码框")
+            dialog.check(page, config, side)
+        output = new_run(self.root / "Reports")
+        config = discover(pages, config, output)
+        update(
+            f"匹配 {len(config['regions'])} 对 · 待确认 {len(config['pending'])} 项", 18
+        )
+        collect(pages, config, output)
+        result = compare(output, started=start)
+        return (
+            output / "report.html",
+            result["status"],
+            result["verdict"],
+            len(config["regions"]),
+        )
+
+    def execute(self, pw, command, args):
+        if command == "open":
+            return self.open(pw)
+        if command == "demo":
+            from .orders import base, fixture
+
+            self.open(pw)
+            keys = []
+            for side in SIDES:
+                page = self.context.new_page()
+                # 只在新建的两个演示标签内拦截请求，其他标签不受影响。
+                fixture(page, dialog=True)
+                page.goto(base(side), wait_until="load", timeout=30000)
+                keys.append(str(id(page)))
+            return self.refresh(), keys
+        if command == "refresh":
+            return self.refresh()
+        if command == "focus":
+            self.selected(*args).bring_to_front()
+        elif command == "prepare":
+            return self.prepare(*args)
+        elif command == "capture":
+            return self.capture()
+        else:
+            raise StopRun("未知操作")
+
+
+class Worker(Thread):
+    def __init__(self, root):
+        super().__init__(daemon=True)
+        self.root = root
+        self.desk = Desk(root)
+        self.requests = SimpleQueue()
+        self.events = SimpleQueue()
+        self.cancel = Event()
+
+    def submit(self, command, *args):
+        self.cancel.clear()
+        self.requests.put((command, args))
+
+    def progress(self, message, percent):
+        if self.cancel.is_set():
+            raise Cancelled("任务已取消。已写入的分块保留在本地任务目录。")
+        if message:
+            self.events.put(("progress", (message, percent)))
+
+    def run(self):
+        try:
+            with sync_playwright() as pw:
+                while True:
+                    try:
+                        command, args = self.requests.get(timeout=0.25)
+                    except Empty:
+                        # 持续处理新标签页和关闭事件，不跨线程访问 Playwright。
+                        ctx = self.desk.context
+                        if ctx and ctx.pages:
+                            try:
+                                ctx.pages[0].wait_for_timeout(5)
+                            except BrowserError:
+                                pass
+                        continue
+                    if command == "quit":
+                        break
+                    try:
+                        with listening(self.progress):
+                            result = self.desk.execute(pw, command, args)
+                        self.events.put((command, result))
+                    except StopRun as exc:
+                        self.events.put(("error", str(exc)))
+                    except BrowserError:
+                        self.events.put(
+                            (
+                                "error",
+                                "Edge 连接中断或画面无法读取，请重新打开或刷新标签页。",
+                            )
+                        )
+                    except Exception as exc:  # noqa: BLE001 - 不向桌面传递业务页面原文
+                        self.events.put(
+                            (
+                                "error",
+                                f"操作失败（{type(exc).__name__}），请检查磁盘空间、目录权限和页面状态。",
+                            )
+                        )
+                if self.desk.context:
+                    self.desk.context.close()
+        except Exception:  # noqa: BLE001 - 驱动启动或退出失败
+            self.events.put(("fatal", "浏览器驱动不可用，请检查安装包是否完整并重启。"))

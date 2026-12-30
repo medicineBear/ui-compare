@@ -292,6 +292,7 @@ def preserve(page, snap):
 
 def scan(page, config, side, rule, snap, folder, guard, budget):
     from .dialog import require_inside
+    from .progress import update
 
     frame, loc = locate(page, rule)
     require_inside(config.get("_dialogs", {}).get(side), frame, loc)
@@ -321,6 +322,9 @@ def scan(page, config, side, rule, snap, folder, guard, budget):
             entry["issues"].append("达到分块上限")
             break
         guard()
+        update(
+            f"{'旧版' if side == 'before' else '新版'} · {rule['key']} · 第 {index + 1} 块"
+        )
         budget[0] -= 1
         loc.evaluate(
             "(e,xy)=>e.scrollTo({left:xy[0],top:xy[1],behavior:'instant'})", [x, y]
@@ -375,8 +379,10 @@ def collect(pages, config, path):
         nav.append(True)
 
     from .dialog import check
+    from .progress import Cancelled, update
 
     def guard():
+        update()
         if time.monotonic() > deadline:
             raise StopRun("任务已超时")
         for p, (url, frames), s in zip(pages, bound, SIDES):
@@ -396,6 +402,10 @@ def collect(pages, config, path):
             guard()
             snap = snaps[side]
             snap["env"] = env
+            update(
+                "采集旧版视口" if side == "before" else "采集新版视口",
+                20 if side == "before" else 25,
+            )
             root = config.get("_dialogs", {}).get(side)
 
             def viewport(root=root, page=page):
@@ -421,7 +431,12 @@ def collect(pages, config, path):
                     config.get("_dialogs") and "discoveryIssues" in config
                 ):
                     snap["errors"].append("仅采集初始视口，未指定滚动区域")
-                for rule in config.get("regions", []):
+                rules = config.get("regions", [])
+                for i, rule in enumerate(rules):
+                    update(
+                        f"{'旧版' if side == 'before' else '新版'} · 区域 {i + 1}/{len(rules)}",
+                        (30 if side == "before" else 55) + 25 * i // len(rules),
+                    )
                     guard()
                     if state(page, config, side) != baseline:
                         raise StopRun("业务状态已改变，本次采集作废")
@@ -436,7 +451,7 @@ def collect(pages, config, path):
                             guard,
                             budget,
                         )
-                    except MaskFailure:
+                    except (MaskFailure, Cancelled):
                         raise
                     except StopRun as error:
                         guard()

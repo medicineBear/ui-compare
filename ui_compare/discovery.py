@@ -8,6 +8,7 @@ from playwright.sync_api import Error as BrowserError
 
 from .browser import StopRun, origin, preflight
 from .core import SIDES, save_json
+from .progress import update
 
 PROBE = Path(__file__).with_name("discover.js").read_text(encoding="utf-8")
 
@@ -17,6 +18,7 @@ def inspect_page(page, allowed, root=None):
     visited = set()
 
     def walk(frame, chain, labels, visible):
+        update()
         if frame in visited:
             return
         visited.add(frame)
@@ -48,6 +50,7 @@ def inspect_page(page, allowed, root=None):
             return
         node["scrollCount"] = len(data["regions"])
         for r in data["regions"]:
+            update()
             r["frames"] = chain
             r["context"] = labels
             r["id"] = f"R{len(candidates) + 1:03d}"
@@ -173,6 +176,10 @@ def discover(pages, config, folder):
     check = {**config, "state": None}
     baseline = preflight(pages, check)
     for page, side in zip(pages, SIDES):
+        update(
+            "发现旧版区域" if side == "before" else "发现新版区域",
+            5 if side == "before" else 12,
+        )
         page.bring_to_front()
         check_dialog(page, config, side)
         frames, items, issues = inspect_page(

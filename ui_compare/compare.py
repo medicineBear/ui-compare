@@ -135,16 +135,21 @@ def compare(path, threshold=12, started=None):
     keys = list(dict.fromkeys([*old["regions"], *new["regions"]]))
     if not keys:
         errors.append("无可用区域")
-    rows = [
-        compare_region(
-            path,
-            i,
-            key,
-            {s: snap["regions"].get(key) for s, snap in snapshots.items()},
-            threshold,
+    from .progress import update
+
+    rows = []
+    for i, key in enumerate(keys):
+        update(f"分析差异 · 区域 {i + 1}/{len(keys)}", 80 + 18 * i // len(keys))
+        rows.append(
+            compare_region(
+                path,
+                i,
+                key,
+                {s: snap["regions"].get(key) for s, snap in snapshots.items()},
+                threshold,
+            )
         )
-        for i, key in enumerate(keys)
-    ]
+    update("生成报告", 98)
     partial = bool(errors or any(r["issues"] for r in rows))
     found = any(r["changed"] or r["layout"] for r in rows)
     result = {

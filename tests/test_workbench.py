@@ -1,0 +1,169 @@
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+from tests.test_browser import mock_page
+from tests.test_dialog import popup
+from ui_compare import browser, progress, workbench
+from ui_compare.core import new_run
+from ui_compare.orders import base
+
+
+class DesktopTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.desk = workbench.Desk(self.root)
+        self.pages = [
+            mock_page("https://orders.test/items?secret=123") for _ in range(2)
+        ]
+        for page in self.pages:
+            page.title.return_value = "订单"
+            popup(page, None)
+            page.main_frame.locator.return_value.count.return_value = 0
+        self.desk.context = Mock(pages=[*self.pages, Mock(url="edge://newtab/")])
+        self.items = self.desk.refresh()
+        self.keys = [k for k, _ in self.items]
+
+    def test_identity(self):
+        self.assertEqual(len(set(self.keys)), 2)
+        self.assertNotIn("secret", str(self.items))
+        self.desk.execute(None, "focus", [self.keys[1]])
+        self.pages[1].bring_to_front.assert_called_once()
+        with self.assertRaises(browser.StopRun):
+            self.desk.prepare(self.keys[0], self.keys[0], "auto")
+        self.pages[0].url = "https://orders.test/login"
+        with self.assertRaises(browser.StopRun):
+            self.desk.prepare(*self.keys, "auto")
+
+    def test_new_origin_after_confirmation(self):
+        self.pages[0].frames.append(
+            Mock(url="https://warehouse.test/detail?ticket=private")
+        )
+        self.assertEqual(
+            self.desk.prepare(*self.keys, "auto"), ("page", ["https://warehouse.test"])
+        )
+        self.pages[1].frames.append(Mock(url="https://other.test/"))
+        with self.assertRaisesRegex(browser.StopRun, "未获准"):
+            self.desk.capture()
+        self.assertFalse((self.root / "Reports").exists())
+
+    def test_demo_only_routes_new_tabs(self):
+        ctx = self.desk.context
+        demos = [mock_page(base(s)) for s in ("before", "after")]
+        for page in demos:
+            page.title.return_value = "演示"
+        ctx.pages.extend(demos)
+        ctx.new_page.side_effect = demos
+        items, keys = self.desk.execute(None, "demo", ())
+        self.assertEqual(len(items), 4)
+        self.assertEqual([self.desk.selected(k) for k in keys], demos)
+        ctx.route.assert_not_called()
+        for page in demos:
+            page.route.assert_called_once()
+        for page in self.pages:
+            page.route.assert_not_called()
+            page.goto.assert_not_called()
+
+    def test_closed_tab(self):
+        self.desk.prepare(*self.keys, "auto")
+        self.pages[1].is_closed.return_value = True
+        with self.assertRaisesRegex(browser.StopRun, "标签页"):
+            self.desk.capture()
+
+    def test_collect_report(self):
+        for page in self.pages:
+            root = popup(page)
+            root.evaluate.side_effect = lambda js: (
+                {"frames": [], "regions": []}
+                if js != browser.MEASURE
+                else {
+                    "x": 0,
+                    "y": 0,
+                    "w": 30,
+                    "h": 20,
+                    "width": 30,
+                    "height": 20,
+                    "l": 0,
+                    "t": 0,
+                    "r": 30,
+                    "d": 20,
+                    "sx": 0,
+                    "sy": 0,
+                    "rtl": False,
+                }
+            )
+        self.assertEqual(self.desk.prepare(*self.keys, "dialog"), ("dialog", []))
+        steps = []
+        with progress.listening(
+            lambda text, n: steps.append(n) if n is not None else None
+        ):
+            file, status, verdict, count = self.desk.capture()
+        self.assertTrue(file.is_file())
+        self.assertEqual((status, verdict, count), ("complete", "no_change", 0))
+        self.assertEqual(steps, sorted(steps))
+        self.assertIn(98, steps)
+        for page in self.pages:
+            page.goto.assert_not_called()
+            page.close.assert_not_called()
+        with self.assertRaises(browser.StopRun):
+            self.desk.capture()
+
+    def test_cancel_during_scrolling(self):
+        worker = workbench.Worker(self.root)
+        folder = new_run(self.root)
+        settings = {
+            "before": self.pages[0].url,
+            "after": self.pages[1].url,
+            "scenario": "test",
+            "regions": [{"key": "grid", "selector": "table"}],
+        }
+
+        def cancel(*args):
+            worker.cancel.set()
+            progress.update()
+
+        with (
+            patch.object(browser, "scan", side_effect=cancel),
+            progress.listening(worker.progress),
+            self.assertRaises(progress.Cancelled),
+        ):
+            browser.collect(self.pages, settings, folder)
+        saved = self.pages[0].main_frame.evaluate_handle.return_value
+        saved.evaluate.assert_called_with(browser.RESTORE)
+        self.assertFalse((folder / "before/snapshot.json").exists())
+        self.pages[0].remove_listener.assert_called()
+        progress.update()
+
+    def test_driver_thread(self):
+        worker = workbench.Worker(self.root)
+        worker.start()
+        try:
+            worker.submit("refresh")
+            kind, message = worker.events.get(timeout=15)
+            self.assertEqual(kind, "error", message)
+            self.assertIn("Edge", message)
+        finally:
+            worker.submit("quit")
+            worker.join(timeout=10)
+        self.assertFalse(worker.is_alive())
+
+    @unittest.skipUnless(os.getenv("UI_COMPARE_DESKTOP_EDGE") == "1", "需桌面 Edge")
+    def test_local_orders(self):
+        with workbench.sync_playwright() as pw:
+            desk = workbench.Desk(self.root)
+            _, keys = desk.execute(pw, "demo", ())
+            try:
+                for side, key in zip(("before", "after"), keys):
+                    page = desk.selected(key)
+                    self.assertEqual(page.url, base(side))
+                    page.get_by_role("button", name="查看订单详情").click()
+                self.assertEqual(desk.prepare(*keys, "auto")[0], "dialog")
+                file, status, verdict, count = desk.capture()
+                self.assertTrue(file.is_file())
+                self.assertEqual((status, verdict, count), ("complete", "changed", 2))
+            finally:
+                desk.context.close()
