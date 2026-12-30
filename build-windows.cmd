@@ -5,7 +5,7 @@ pushd "%~dp0" || exit /b 1
 set "UV_PROJECT_ENVIRONMENT=%CD%\.venv-win-build"
 set "PY=%UV_PROJECT_ENVIRONMENT%\Scripts\python.exe"
 where uv >nul 2>nul || (echo Please install uv first. & goto fail)
-uv sync --python 3.12 --locked || goto fail
+uv sync --python 3.14.6 --locked || goto fail
 uv pip install --python "%PY%" -r packaging_win\requirements.txt || goto fail
 "%PY%" -c "import platform,sys; sys.exit(0 if platform.machine().lower() in ('amd64','x86_64') and sys.maxsize > 2**32 else 1)" || (echo Requires Windows x64 and 64-bit Python. & goto fail)
 "%PY%" -m unittest discover -q || goto fail

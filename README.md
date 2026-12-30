@@ -4,7 +4,7 @@
 
 ## Windows 构建
 
-构建机需要 Windows x64、64 位 Python 3.12、uv、可访问项目 Nexus 的网络。请在项目根目录打开 PowerShell，执行以下命令。
+构建机需要 Windows x64、64 位 Python 3.14.6、uv、可访问项目 Nexus 的网络。请在项目根目录打开 PowerShell，执行以下命令。
 
 ```powershell
 .\build-windows.cmd
@@ -54,7 +54,7 @@ Remove-Item Env:UI_COMPARE_DESKTOP_EDGE
 
 ## 从样例开始
 
-在本仓库根目录执行。使用 uv 和 Python 3.12。浏览器采集使用已安装的普通 Microsoft Edge，无需另行下载 Chromium。离线比较和模拟用例不启动 Edge。
+在本仓库根目录执行。使用 uv 和 Python 3.14.6。浏览器采集使用已安装的普通 Microsoft Edge，无需另行下载 Chromium。离线比较和模拟用例不启动 Edge。
 
 ```shell
 uv sync
@@ -63,7 +63,7 @@ uv run python -m unittest discover -v
 uv run python -m ui_compare browser-demo --headless
 ```
 
-项目在 [pyproject.toml](pyproject.toml) 中使用公司 Nexus 作为默认且唯一声明的 Python 包索引。PyPI 仓库根地址后追加了 `simple/`。HTTP 信任范围仅为 `192.168.6.207:8081`，请在可信内网使用。若有额外的 `UV_INDEX`、`UV_DEFAULT_INDEX` 或用户级配置，请核实生效的源。不要把凭据写进地址或 Git。仓库已包含 `uv.lock`，可使用 `uv sync --locked`。Python 解释器下载不经过 PyPI 索引，内网环境建议预装 Python 3.12。
+项目在 [pyproject.toml](pyproject.toml) 中使用公司 Nexus 作为默认且唯一声明的 Python 包索引。PyPI 仓库根地址后追加了 `simple/`。HTTP 信任范围仅为 `192.168.6.207:8081`，请在可信内网使用。若有额外的 `UV_INDEX`、`UV_DEFAULT_INDEX` 或用户级配置，请核实生效的源。不要把凭据写进地址或 Git。仓库已包含 `uv.lock`，可使用 `uv sync --locked`。Python 解释器下载不经过 PyPI 索引，内网环境建议预装 Python 3.14.6。
 
 | 验证命令（均接在 `uv run python -m ui_compare` 后） | 检查项目 | 预期结果 |
 | --- | --- | --- |
