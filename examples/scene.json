@@ -1,0 +1,18 @@
+{
+  "scenario": "orders-001",
+  "before": "https://old.example.test/orders",
+  "after": "https://new.example.test/orders",
+  "allow": ["https://forms.example.test"],
+  "state": {"selector": "[data-test=order-key]"},
+  "masks": [{"selector": "[data-test=order-key]"}],
+  "regions": [
+    {
+      "key": "订单表格",
+      "before": {"frames": ["iframe[title=订单]"], "selector": ".table-body"},
+      "after": {"frames": ["iframe[title=明细]", "iframe[title=订单]"], "selector": "[role=grid]"},
+      "insets": [40, 100, 0, 0]
+    }
+  ],
+  "maxTiles": 100,
+  "timeout": 600
+}

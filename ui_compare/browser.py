@@ -1,0 +1,483 @@
+"""Edge 采集。只有本模块使用 Playwright，离线重算无需启动浏览器。"""
+
+import io
+import json
+import math
+import time
+from contextlib import contextmanager
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from PIL import Image, ImageChops
+
+from .core import MASK, SIDES, grid, region, save_json, snapshot, tile
+from .demo import browser_fixture
+
+VIEW = "初始视口"
+ENV = """() => ({width:innerWidth,height:innerHeight,dpr:devicePixelRatio,
+ scale:visualViewport.scale,language:navigator.language,
+ dark:matchMedia('(prefers-color-scheme: dark)').matches,
+ font:getComputedStyle(document.body).fontFamily})"""
+# 避免把 DOM、业务文本、输入值和 URL 持久化。
+POSITIONS = """() => Array.from(new Set([document.scrollingElement,
+ ...document.querySelectorAll('*')])).filter(e => e && (e===document.scrollingElement ||
+ e.scrollHeight>e.clientHeight || e.scrollWidth>e.clientWidth))
+ .map(e => [e,e.scrollLeft,e.scrollTop])"""
+RESTORE = """items => {
+ for(const [e,x,y] of [...items].reverse()) if(e.isConnected &&
+ (x!==e.scrollLeft || y!==e.scrollTop)) e.scrollTo({left:x,top:y,behavior:'instant'});
+ return items.every(([e,x,y])=>e.isConnected && e.scrollLeft===x && e.scrollTop===y)
+}"""
+MEASURE = """e => {
+ const root=e===document.scrollingElement, b=e.getBoundingClientRect();
+ const x=root?0:b.left+e.clientLeft, y=root?0:b.top+e.clientTop;
+ const w=e.clientWidth,h=e.clientHeight;
+ let l=Math.max(0,x), t=Math.max(0,y), r=Math.min(innerWidth,x+w), d=Math.min(innerHeight,y+h);
+ for(let a=e;a;a=a.parentElement){
+   const s=getComputedStyle(a);
+   if(s.transform!=='none' || parseFloat(s.zoom || 1)!==1 || s.rotate && s.rotate!=='none'
+     || s.scale && s.scale!=='none') throw Error('transform');
+   if(a===e) continue;
+   const q=a.getBoundingClientRect(), ax=q.left+a.clientLeft, ay=q.top+a.clientTop;
+   if(s.overflowX!=='visible'){ l=Math.max(l,ax);r=Math.min(r,ax+a.clientWidth) }
+   if(s.overflowY!=='visible'){ t=Math.max(t,ay);d=Math.min(d,ay+a.clientHeight) }
+ }
+ return {x,y,w,h,l,t,r,d,sx:e.scrollLeft,sy:e.scrollTop,
+   width:e.scrollWidth,height:e.scrollHeight,rtl:getComputedStyle(e).direction==='rtl'}
+}"""
+READY = """() => document.readyState==='complete' && document.fonts.status==='loaded'
+ && Array.from(document.images).every(i=>{
+ const b=i.getBoundingClientRect();
+ return !b.width || !b.height || b.right<=0 || b.bottom<=0 || b.left>=innerWidth ||
+ b.top>=innerHeight || (i.complete && i.naturalWidth>0)
+ })"""
+
+
+class StopRun(Exception):
+    """可以安全展示的固定消息。"""
+
+
+class Unstable(StopRun):
+    """重试耗尽，可排除本块后继续。"""
+
+
+class MaskFailure(StopRun):
+    """遮盖不可靠，必须终止整个任务。"""
+
+
+def origin(url):
+    u = urlsplit(url)
+    if u.scheme not in ("http", "https") or not u.hostname or u.username or u.password:
+        raise StopRun("只接受不含账号密码的 HTTP(S) 地址")
+    port = u.port or (443 if u.scheme == "https" else 80)
+    return u.scheme, u.hostname, port
+
+
+def spec(rule, side):
+    return {**rule, **rule.get(side, {})}
+
+
+def locate(page, rule):
+    frame = page.main_frame
+    for css in rule.get("frames", []):
+        owner = frame.locator(css)
+        if owner.count() != 1:
+            raise StopRun("iframe 缺失或不唯一")
+        handle = owner.element_handle()
+        try:
+            frame = handle.content_frame()
+        finally:
+            handle.dispose()
+        if frame is None:
+            raise StopRun("iframe 未就绪")
+    loc = frame.locator(rule["selector"])
+    if loc.count() != 1:
+        raise StopRun("区域锚点缺失或不唯一")
+    return frame, loc
+
+
+def environment(page):
+    return page.evaluate(ENV)
+
+
+def state(page, config, side):
+    if not config.get("state"):
+        return None
+    _, loc = locate(page, spec(config["state"], side))
+    value = loc.inner_text().strip()
+    if not value:
+        raise StopRun("业务状态标志为空")
+    return value
+
+
+def preflight(pages, config):
+    if pages[0] is pages[1]:
+        raise StopRun("不能绑定同一标签页")
+    values = []
+    for page, side in zip(pages, SIDES):
+        if origin(page.url) != origin(config[side]):
+            raise StopRun("页面来源与配置不符，检查登录状态")
+        values.append((environment(page), state(page, config, side)))
+    if values[0] != values[1]:
+        raise StopRun("显示环境或业务状态不一致")
+    return values[0]
+
+
+def validate_frames(page, allowed):
+    for f in page.frames:
+        if (
+            f.url not in ("about:blank", "about:srcdoc")
+            and origin(f.url) not in allowed
+        ):
+            raise StopRun("存在未获准采集的框架，已停止截图")
+
+
+def masks(page, config, side):
+    result = [
+        f.locator("input, textarea, select, [contenteditable], [data-private]")
+        for f in page.frames
+    ]
+    for rule in config.get("masks", []):
+        try:
+            _, loc = locate(page, spec(rule, side))
+            result.append(loc)
+        except Exception:  # noqa: BLE001 - 遮盖失败时阻止写盘
+            raise MaskFailure("指定脱敏锚点未能唯一定位，已停止截图") from None
+    return result
+
+
+def rectangle(frame, loc, insets):
+    """逐层与父级及 iframe 内容框相交，全程使用 CSS 像素。"""
+    m = loc.evaluate(MEASURE)
+    if m["rtl"]:
+        raise StopRun("暂不支持 RTL 横向滚动")
+    left, top, right, bottom = insets
+    x, y = m["x"] + left, m["y"] + top
+    w, h = m["w"] - left - right, m["h"] - top - bottom
+    l, t = max(x, m["l"]), max(y, m["t"])
+    r, d = min(x + w, m["r"]), min(y + h, m["d"])
+    while frame.parent_frame:
+        owner = frame.frame_element()
+        try:
+            p = owner.evaluate(MEASURE)
+        finally:
+            owner.dispose()
+        x, y = x + p["x"], y + p["y"]
+        l, t = max(p["l"], l + p["x"]), max(p["t"], t + p["y"])
+        r, d = min(p["r"], r + p["x"]), min(p["d"], d + p["y"])
+        frame = frame.parent_frame
+    clip = math.ceil(l), math.ceil(t), math.floor(r), math.floor(d)
+    if clip[0] >= clip[2] or clip[1] >= clip[3]:
+        raise StopRun("没有可见内容")
+    return {
+        "size": [m["width"] - left - right, m["height"] - top - bottom],
+        "window": [w, h],
+        "clip": clip,
+        "scroll": [m["sx"], m["sy"]],
+        "bounds": [round(x), round(y), w, h],
+        "offset": [round(m["sx"] + clip[0] - x), round(m["sy"] + clip[1] - y)],
+    }
+
+
+def stable(page, config, side, measure, guard):
+    """只把两次采样一致且几何位置稳定的脱敏图块交给写盘层。"""
+    last = None
+    for _ in range(12):
+        guard()
+        page.wait_for_timeout(120)
+        if not all(f.evaluate(READY) for f in page.frames):
+            last = None
+            continue
+        before = measure()
+        data = page.screenshot(
+            scale="css",
+            caret="hide",
+            mask=masks(page, config, side),
+            mask_color=MASK,
+            timeout=5000,
+        )
+        guard()
+        after = measure()
+        if before != after:
+            last = None
+            continue
+        with Image.open(io.BytesIO(data)) as im:
+            l, t, r, b = after["clip"]
+            if not (0 <= l < r <= im.width and 0 <= t < b <= im.height):
+                raise StopRun("视口边界已变化")
+            image = im.crop(after["clip"]).convert("RGB")
+        if (
+            last is not None
+            and last[0] == after
+            and not ImageChops.difference(last[1], image).getbbox()
+        ):
+            return image, after
+        last = (after, image)
+    raise Unstable("图像或边界未稳定，未保存该块")
+
+
+@contextmanager
+def preserve(page, snap):
+    handles = []
+    try:
+        for f in page.frames:
+            saved = f.evaluate_handle(POSITIONS)
+            handles.append(saved)
+            count = saved.evaluate(
+                "items => items.filter(([e])=>e.scrollHeight>e.clientHeight || e.scrollWidth>e.clientWidth).length"
+            )
+            snap["inventory"].append(
+                {"frame": len(handles) - 1, "scrollCandidates": count}
+            )
+        yield
+    finally:
+        for saved in reversed(handles):
+            try:
+                if not saved.evaluate(RESTORE):
+                    snap["errors"].append("滚动位置恢复校验失败")
+                saved.dispose()
+            except Exception:  # noqa: BLE001 - 其余框架仍需恢复
+                snap["errors"].append("框架已失效，无法确认滚动恢复")
+
+
+def scan(page, config, side, rule, snap, folder, guard, budget):
+    frame, loc = locate(page, rule)
+    if not loc.evaluate("e => e===document.scrollingElement"):
+        loc.scroll_into_view_if_needed()
+    insets = rule.get("insets", [0] * 4)
+    if len(insets) != 4 or not all(type(i) is int and i >= 0 for i in insets):
+        raise StopRun("固定边界参数无效")
+
+    def measure():
+        return rectangle(frame, loc, insets)
+
+    initial = measure()
+    entry = region(
+        initial["size"],
+        bounds=initial["bounds"],
+        insets=insets,
+        unknown=rule.get("virtual", False),
+    )
+    snap["regions"][rule["key"]] = entry
+    l, t, r, b = initial["clip"]
+    visible = (r - l, b - t)
+    # 父级只露出一部分时按实际露出宽高步进，末块仍需遵守内层最大滚动值。
+    positions = grid(initial["size"], initial["window"], visible)
+    for index, (x, y) in enumerate(positions):
+        if index >= min(100, config.get("maxTiles", 100)) or budget[0] <= 0:
+            entry["issues"].append("达到分块上限")
+            break
+        guard()
+        budget[0] -= 1
+        loc.evaluate(
+            "(e,xy)=>e.scrollTo({left:xy[0],top:xy[1],behavior:'instant'})", [x, y]
+        )
+        try:
+            image, meta = stable(page, config, side, measure, guard)
+        except Unstable:
+            entry["issues"].append(f"位置 {x},{y} 不稳定")
+            continue
+        if meta["size"] != initial["size"] or meta["bounds"] != initial["bounds"]:
+            entry["unknown"] = True
+            entry["issues"].append("滚动期间内容尺寸或容器边界变化")
+            break
+        if image.size != tuple(initial["window"]) and "父级裁剪" not in entry["issues"]:
+            entry["issues"].append("父级裁剪")
+        ox, oy = meta["offset"]
+        if (
+            ox < 0
+            or oy < 0
+            or ox + image.width > entry["size"][0]
+            or oy + image.height > entry["size"][1]
+        ):
+            entry["issues"].append("实际位置越界")
+            continue
+        tile(folder, entry, image, ox, oy, scroll=meta["scroll"], clip=meta["clip"])
+
+
+def collect(pages, config, path):
+    nav = []
+    bound = [(p.url, tuple(p.frames)) for p in pages]
+    allowed = {origin(u) for u in config.get("allow", [])}
+    deadline = time.monotonic() + min(600, config.get("timeout", 600))
+    budget = [1000]
+    snaps = {s: snapshot(config["scenario"], s) for s in SIDES}
+
+    def moved(*_):
+        nav.append(True)
+
+    def guard():
+        if time.monotonic() > deadline:
+            raise StopRun("任务已超时")
+        for p, (url, frames), s in zip(pages, bound, SIDES):
+            if nav or p.is_closed() or p.url != url or tuple(p.frames) != frames:
+                raise StopRun("绑定页面或框架已变化，请重新确认页面")
+            validate_frames(p, allowed | {origin(config[s])})
+
+    for page in pages:
+        for event in ("framenavigated", "framedetached", "frameattached"):
+            page.on(event, moved)
+    try:
+        guard()
+        env, baseline = preflight(pages, config)
+        for side, page in zip(SIDES, pages):
+            page.bring_to_front()
+            guard()
+            snap = snaps[side]
+            snap["env"] = env
+            entry = region([env["width"], env["height"]])
+            snap["regions"][VIEW] = entry
+            image, _ = stable(
+                page,
+                config,
+                side,
+                lambda: {"clip": (0, 0, env["width"], env["height"])},
+                guard,
+            )
+            tile(path / side, entry, image, 0, 0)
+            budget[0] -= 1
+        for side, page in zip(SIDES, pages):
+            page.bring_to_front()
+            snap = snaps[side]
+            guard()
+            with preserve(page, snap):
+                if not config.get("regions"):
+                    snap["errors"].append("仅采集初始视口，未指定滚动区域")
+                for rule in config.get("regions", []):
+                    guard()
+                    if state(page, config, side) != baseline:
+                        raise StopRun("业务状态已改变，本次采集作废")
+                    try:
+                        scan(
+                            page,
+                            config,
+                            side,
+                            spec(rule, side),
+                            snap,
+                            path / side,
+                            guard,
+                            budget,
+                        )
+                    except MaskFailure:
+                        raise
+                    except StopRun as error:
+                        guard()
+                        snap["errors"].append(f"{rule['key']} {error}")
+                    except Exception:  # noqa: BLE001 - 必查项失败须记录，继续独立区域
+                        guard()
+                        snap["errors"].append(
+                            f"{rule['key']} 采集失败，请检查锚点、变换和尺寸"
+                        )
+            guard()
+            if preflight(pages, config) != (env, baseline):
+                raise StopRun("业务状态或显示环境已改变，本次采集作废")
+        guard()
+        for s in SIDES:
+            save_json(path / s / "snapshot.json", snaps[s])
+    except (StopRun, KeyboardInterrupt):
+        for s in SIDES:
+            if snaps[s]["errors"]:
+                save_json(path / s / "errors.json", snaps[s]["errors"])
+        raise
+    finally:
+        for p in pages:
+            for event in ("framenavigated", "framedetached", "frameattached"):
+                p.remove_listener(event, moved)
+
+
+def read_config(file):
+    config = json.loads(Path(file).read_text(encoding="utf-8"))
+    for side in SIDES:
+        origin(config[side])
+    keys = {VIEW}
+    for rule in config.get("regions", []):
+        key = rule["key"]
+        if (
+            not isinstance(key, str)
+            or not key.strip()
+            or key in keys
+            or any("key" in rule.get(s, {}) for s in SIDES)
+        ):
+            raise StopRun("区域名为空、重复或两侧标识不同")
+        keys.add(key)
+        for side in SIDES:
+            if not spec(rule, side).get("selector"):
+                raise StopRun("区域缺少 CSS 选择器")
+    if not isinstance(config["scenario"], str) or not config["scenario"].strip():
+        raise StopRun("请设置脱敏场景名")
+    return config
+
+
+def attach(browser, config):
+    candidates = [
+        p
+        for ctx in browser.contexts
+        for p in ctx.pages
+        if p.url.startswith(("http://", "https://"))
+    ]
+    pages = []
+    for side in SIDES:
+        # 不打印标题、查询参数和 URL。多个同源候选时通过前台展示确认。
+        matches = [
+            p
+            for p in candidates
+            if origin(p.url) == origin(config[side]) and p not in pages
+        ]
+        for i, p in enumerate(matches, 1):
+            p.bring_to_front()
+            if (
+                input(
+                    f"{side} 候选 {i}/{len(matches)}。确认绑定当前前台页？[y/N] "
+                ).lower()
+                == "y"
+            ):
+                pages.append(p)
+                break
+        else:
+            raise StopRun("未绑定两张不同的获准页面")
+    return pages
+
+
+def run_edge(path, config, *, demo=False, cdp_port=None, headless=False):
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as pw:
+        owned = []
+        try:
+            if cdp_port is not None:
+                if not 1 <= cdp_port <= 65535:
+                    raise StopRun("端口无效")
+                browser = pw.chromium.connect_over_cdp(
+                    f"http://127.0.0.1:{cdp_port}", timeout=8000
+                )
+                pages = attach(browser, config)
+            else:
+                pages = []
+                for side in SIDES:
+                    profile = "" if demo else str(Path(".profiles", side).resolve())
+                    ctx = pw.chromium.launch_persistent_context(
+                        profile,
+                        channel="msedge",
+                        headless=headless,
+                        viewport={"width": 1280, "height": 900},
+                        device_scale_factor=1,
+                        service_workers="block" if demo else "allow",
+                    )
+                    owned.append(ctx)
+                    if demo:
+                        browser_fixture(ctx)
+                    page = ctx.pages[0] if ctx.pages else ctx.new_page()
+                    page.goto(config[side], wait_until="load", timeout=30000)
+                    pages.append(page)
+            for p in pages:
+                p.set_default_timeout(5000)
+            if not demo:
+                answer = input(
+                    "请完成登录，确认两页记录、排序、权限、缩放一致，已配置敏感区且允许只读滚动。输入 YES 采集："
+                )
+                if answer != "YES":
+                    raise KeyboardInterrupt
+            collect(pages, config, path)
+        finally:
+            for ctx in reversed(owned):
+                ctx.close()

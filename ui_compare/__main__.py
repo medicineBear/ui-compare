@@ -1,0 +1,98 @@
+"""python -m ui_compare"""
+
+import argparse
+import sys
+import time
+from pathlib import Path
+
+from PIL import Image
+
+from .browser import StopRun, read_config, run_edge
+from .compare import compare, replay
+from .core import SIDES, new_run, region, save_json, snapshot, tile
+from .demo import synthetic
+from .report import render
+
+
+def parser():
+    cli = argparse.ArgumentParser(description="Edge UI 升级差异比较 PoC")
+    sub = cli.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("demo", help="离线模拟 V0.2 的固定表头案例").add_argument(
+        "--missing", action="store_true"
+    )
+    sub.add_parser("browser-demo", help="使用本机 Edge 对照嵌套测试页").add_argument(
+        "--headless", action="store_true"
+    )
+    capture = sub.add_parser("capture", help="按配置采集两个获批的测试页面")
+    capture.add_argument("config", type=Path)
+    capture.add_argument("--cdp-port", type=int)
+    sub.add_parser("replay", help="读取已保存的快照并重算").add_argument(
+        "source", type=Path
+    )
+    pair = sub.add_parser("images", help="比较两张已脱敏 PNG 图片")
+    pair.add_argument("images", nargs=2, type=Path)
+    for command in sub.choices.values():
+        command.add_argument("--output", default="output", type=Path)
+        command.add_argument("--threshold", type=int, default=12)
+    return cli
+
+
+def main(argv=None):
+    args = parser().parse_args(argv)
+    path = new_run(args.output)
+    started = time.monotonic()
+    print("任务目录", path.resolve(), flush=True)
+    try:
+        if not 0 <= args.threshold <= 255:
+            raise StopRun("阈值应在 0 至 255 之间")
+        if args.cmd == "demo":
+            synthetic(path, args.missing)
+        elif args.cmd == "replay":
+            replay(args.source, path)
+        elif args.cmd == "images":
+            for side, image in zip(SIDES, args.images):
+                snap = snapshot("手动导入，仅限已脱敏图片", side)
+                with Image.open(image, formats=["PNG"]) as im:
+                    entry = region(im.size)
+                    tile(path / side, entry, im.convert("RGB"), 0, 0)
+                snap["regions"]["导入图片"] = entry
+                save_json(path / side / "snapshot.json", snap)
+        elif args.cmd == "browser-demo":
+            config = read_config(
+                Path(__file__).resolve().parents[1] / "examples/demo.json"
+            )
+            run_edge(path, config, demo=True, headless=args.headless)
+        else:
+            run_edge(path, read_config(args.config), cdp_port=args.cdp_port)
+        result = compare(path, args.threshold, started)
+        print(result["status"], result["verdict"], path.resolve() / "report.html")
+        return 0 if result["status"] == "complete" else 2
+    except (Exception, KeyboardInterrupt) as exc:  # noqa: BLE001 - CLI 输出禁止包含页面原文
+        cancelled = isinstance(exc, KeyboardInterrupt)
+        if cancelled:
+            message = "操作者取消"
+        elif isinstance(exc, StopRun):
+            message = str(exc)
+        elif isinstance(exc, ImportError):
+            message = "缺少运行依赖，请检查 uv sync"
+        else:
+            # Playwright 的异常可能带原始 URL、选择器、DOM 和请求参数。
+            message = f"{type(exc).__name__}，请检查配置、快照路径、Edge 和访问策略"
+        failure = {
+            "status": "cancelled" if cancelled else "failed",
+            "scenario": args.cmd,
+            "verdict": "unknown",
+            "errors": [message],
+            "run": path.name,
+        }
+        for side in SIDES:
+            if (path / side / "errors.json").exists():
+                failure["errors"].append(f"{side} 恢复或采集异常，详见该侧 errors.json")
+        save_json(path / "manifest.json", failure)
+        render(path, failure)
+        print(message, file=sys.stderr)
+        return 130 if cancelled else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,11 @@
+.venv/
+.uv-cache/
+__pycache__/
+*.py[cod]
+.DS_Store
+.env*
+*.local.json
+.profiles/
+output/
+.pytest_cache/
+.ruff_cache/

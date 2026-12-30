@@ -1,0 +1,183 @@
+"""只读取快照，绝不访问浏览器。"""
+
+import json
+import math
+import shutil
+import time
+
+import numpy as np
+from PIL import Image, ImageDraw
+
+from .core import SIDES, assemble, save_json
+from .report import render
+
+try:
+    import cv2
+except ModuleNotFoundError:
+    cv2 = None
+
+
+def changes(old, new, valid, threshold):
+    if cv2 is not None:
+        delta = cv2.absdiff(old, new)
+    else:
+        delta = np.abs(old.astype(np.int16) - new.astype(np.int16))
+    changed = valid & (delta.max(axis=2) > threshold)
+    count = int(changed.sum())
+    if not count:
+        return changed, []
+    mask = changed.astype(np.uint8)
+    if cv2 is not None:
+        contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        if len(contours) <= 500:
+            return changed, sorted([list(cv2.boundingRect(c)) for c in contours])
+    # 离线环境或碎片过多时保留全量差异像素，使用一个包围框。
+    x, y, right, bottom = Image.fromarray(mask).getbbox()
+    return changed, [[x, y, right - x, bottom - y]]
+
+
+def compare_region(path, index, key, entries, threshold):
+    row = {
+        "key": key,
+        "issues": [],
+        "sides": {},
+        "boxes": [],
+        "changed": None,
+        "layout": False,
+    }
+    arrays = {}
+    for side, entry in entries.items():
+        if entry is None:
+            row["issues"].append(f"{side} 未匹配或未采集")
+            continue
+        rgb, valid, covered, conflicts = assemble(path / side, entry)
+        area = math.prod(entry["size"])
+        unknown = entry.get("unknown", False)
+        info = {
+            "size": entry["size"],
+            "bounds": entry.get("bounds"),
+            "tiles": len(entry["tiles"]),
+            "coverage": None if unknown else covered / area,
+            "comparable": None,
+            "excluded": covered - int(valid.sum()),
+            "conflicts": conflicts,
+            "image": f"diff/{index}-{side}.png",
+        }
+        row["sides"][side] = info
+        Image.fromarray(rgb).save(path / info["image"])
+        arrays[side] = (rgb, valid)
+        for reason in entry["issues"]:
+            row["issues"].append(f"{side} {reason}")
+        if unknown or covered < area or conflicts:
+            row["issues"].append(f"{side} 范围未知、存在缺块或重叠像素不稳定")
+    if len(arrays) < 2:
+        return row
+
+    (a, va), (b, vb) = (arrays[s] for s in SIDES)
+    h, w = map(min, va.shape, vb.shape)
+    common = va[:h, :w] & vb[:h, :w]
+    comparable = int(common.sum())
+    for side, info in row["sides"].items():
+        if info["coverage"] is not None:
+            info["comparable"] = comparable / math.prod(info["size"])
+    row["layout"] = any(
+        entries["before"].get(k) != entries["after"].get(k)
+        for k in ("size", "bounds", "insets")
+    )
+    row["comparablePixels"] = comparable
+    if not comparable:
+        row["issues"].append("没有共同可比像素")
+        return row
+    changed, boxes = changes(a[:h, :w], b[:h, :w], common, threshold)
+    row.update(changed=int(changed.sum()), boxes=boxes, image=f"diff/{index}-diff.png")
+    diff = (b[:h, :w] // 4 + 176).astype(np.uint8)
+    diff[~common] = [132, 145, 161]
+    diff[changed] = [215, 30, 58]
+    im = Image.fromarray(diff)
+    draw = ImageDraw.Draw(im)
+    for x, y, width, height in boxes:
+        draw.rectangle(
+            (x - 2, y - 2, x + width + 1, y + height + 1), outline="#ad002f", width=2
+        )
+    im.save(path / row["image"])
+    # 给小变化保留上下文，避免宽表缩到报告宽度后看不清。
+    row["details"] = []
+    for n, (x, y, width, height) in enumerate(boxes[:3]):
+        if width > 500 or height > 300:
+            continue
+        left, top = max(0, x - 104), max(0, y - 60)
+        right, bottom = min(w, x + width + 104), min(h, y + height + 60)
+        files = []
+        for label, pixels in (("before", a), ("after", b), ("diff", diff)):
+            name = f"diff/{index}-detail-{n}-{label}.png"
+            Image.fromarray(pixels[top:bottom, left:right]).save(path / name)
+            files.append(name)
+        row["details"].append({"box": [x, y, width, height], "files": files})
+    return row
+
+
+def compare(path, threshold=12, started=None):
+    if started is None:
+        started = time.monotonic()
+    if not 0 <= threshold <= 255:
+        raise ValueError("阈值应为 0 至 255")
+    snapshots = {}
+    errors = []
+    for side in SIDES:
+        snap = json.loads((path / side / "snapshot.json").read_text(encoding="utf-8"))
+        if snap["version"] != 1 or snap["side"] != side:
+            raise ValueError("快照版本或方向不符")
+        snapshots[side] = snap
+        errors.extend(f"{side} {err}" for err in snap["errors"])
+    old, new = snapshots.values()
+    if old["scenario"] != new["scenario"] or old.get("env") != new.get("env"):
+        raise ValueError("快照场景或显示环境不一致")
+    keys = list(dict.fromkeys([*old["regions"], *new["regions"]]))
+    if not keys:
+        errors.append("无可用区域")
+    rows = [
+        compare_region(
+            path,
+            i,
+            key,
+            {s: snap["regions"].get(key) for s, snap in snapshots.items()},
+            threshold,
+        )
+        for i, key in enumerate(keys)
+    ]
+    partial = bool(errors or any(r["issues"] for r in rows))
+    found = any(r["changed"] or r["layout"] for r in rows)
+    result = {
+        "run": path.name,
+        "scenario": old["scenario"],
+        "threshold": threshold,
+        "engine": "OpenCV" if cv2 is not None else "NumPy / 单包围框",
+        "status": "partial" if partial else "complete",
+        "verdict": "changed" if found else ("unknown" if partial else "no_change"),
+        "environment": old.get("env"),
+        "errors": errors,
+        "regions": rows,
+        "inventory": {s: snap["inventory"] for s, snap in snapshots.items()},
+    }
+    result["elapsed"] = round(time.monotonic() - started, 2)
+    result["evidenceBytes"] = sum(f.stat().st_size for f in path.rglob("*.png"))
+    save_json(path / "manifest.json", result)
+    render(path, result)
+    return result
+
+
+def replay(source, target):
+    # 只导入清单引用的 PNG，拒绝外部路径和符号链接。
+    for side in SIDES:
+        base = source / side
+        file = base / "snapshot.json"
+        if base.is_symlink() or file.is_symlink():
+            raise ValueError("不接受快照链接")
+        snap = json.loads(file.read_text(encoding="utf-8"))
+        for entry in snap["regions"].values():
+            for t in entry["tiles"]:
+                f = base / t["file"]
+                if f.is_symlink() or f.name != t["file"] or f.suffix != ".png":
+                    raise ValueError("无效分块路径")
+                shutil.copyfile(f, target / side / f.name)
+        save_json(target / side / "snapshot.json", snap)

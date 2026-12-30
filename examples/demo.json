@@ -1,0 +1,11 @@
+{
+  "scenario": "edge-nested-frame",
+  "before": "https://before.portal.test/",
+  "after": "https://after.portal.test/",
+  "allow": ["https://before.detail.test", "https://after.detail.test"],
+  "state": {"selector": "h3"},
+  "regions": [
+    {"key": "订单明细", "frames": ["iframe[title=outer]", "iframe[title=inner]"],
+     "selector": ".grid", "insets": [40, 100, 0, 0]}
+  ]
+}
