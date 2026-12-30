@@ -74,6 +74,26 @@ def tile(folder, entry, image, x, y, **metadata):
     entry["tiles"].append(dict(file=name, x=x, y=y, **metadata))
 
 
+def corner_mask(shape, corners):
+    """只在实际圆角弧线外及抗锯齿边界降权，不忽略整块边缘。"""
+    height, width = shape
+    clipped = np.zeros(shape, dtype=bool)
+    for x, y, dx, dy, rx, ry in corners:
+        if rx <= 0 or ry <= 0:
+            continue
+        x0 = max(0, math.floor(min(x, x + dx * rx)))
+        x1 = min(width, math.ceil(max(x, x + dx * rx)))
+        y0 = max(0, math.floor(min(y, y + dy * ry)))
+        y1 = min(height, math.ceil(max(y, y + dy * ry)))
+        if x0 >= x1 or y0 >= y1:
+            continue
+        yy, xx = np.ogrid[y0:y1, x0:x1]
+        u = (xx + (dx < 0) - x) * dx
+        v = (yy + (dy < 0) - y) * dy
+        clipped[y0:y1, x0:x1] |= ((rx - u) / rx) ** 2 + ((ry - v) / ry) ** 2 > 1
+    return clipped
+
+
 def assemble(folder, entry):
     """坐标相同的像素只计一次，冲突部分不参加比较。"""
     check_size(entry["size"])
@@ -81,6 +101,8 @@ def assemble(folder, entry):
     rgb = np.zeros((h, w, 3), dtype=np.uint8)
     covered = np.zeros((h, w), dtype=bool)
     unstable = np.zeros_like(covered)
+    clear = np.zeros_like(covered)
+    masked = np.zeros_like(covered)
     for t in entry["tiles"]:
         path = folder / t["file"]
         if path.resolve().parent != folder.resolve() or path.suffix != ".png":
@@ -91,10 +113,12 @@ def assemble(folder, entry):
                 raise ValueError("分块超出区域")
             area = np.s_[y : y + im.height, x : x + im.width]
             data = np.asarray(im.convert("RGB"))
-        unstable[area] |= covered[area] & (rgb[area] != data).any(axis=2)
-        rgb[area] = data
+        visible = ~corner_mask(data.shape[:2], t.get("corners", []))
+        masked[area] |= (data == [255, 0, 251]).all(axis=2)
+        unstable[area] |= clear[area] & visible & (rgb[area] != data).any(axis=2)
+        np.copyto(rgb[area], data, where=visible[:, :, None])
+        clear[area] |= visible
         covered[area] = True
-    masked = (rgb == np.array([255, 0, 251], dtype=np.uint8)).all(axis=2)
-    valid = covered & ~unstable & ~masked
+    valid = clear & ~unstable & ~masked
     rgb[~valid] = [210, 216, 224]
     return rgb, valid, int(covered.sum()), int(unstable.sum())

@@ -23,7 +23,7 @@ uv run python -m ui_compare browser-demo --headless
 | `images old.png new.png` | 比较两张用户已脱敏 PNG | 只覆盖输入图片，尺寸差单独记录 |
 | `replay output/RUN_ID --threshold 25` | 用实际任务目录替换 RUN_ID | 在新目录中重算，原任务不变 |
 
-`browser-demo` 用 Playwright 路由提供保留域名下的测试页面，不访问实际业务系统。要执行带断言的真实 Edge 测试，设置环境变量 `UI_COMPARE_EDGE=1` 后运行 `uv run python -m unittest tests.test_browser.BrowserContractTests.test_real_edge -v`。默认测试跳过两项真实 Edge 测试。设置上述变量后运行完整测试集可同时检查手动和自动两条路径。若已安装 Node.js，可额外执行 `node tests/probe.cjs` 验证浏览器探测脚本。
+`browser-demo` 用 Playwright 路由提供保留域名下的测试页面，不访问实际业务系统。要执行带断言的真实 Edge 测试，设置环境变量 `UI_COMPARE_EDGE=1` 后运行 `uv run python -m unittest tests.test_browser.BrowserContractTests.test_real_edge -v`。默认测试跳过真实 Edge 测试。设置上述变量后运行完整测试集可同时检查手动和自动两条路径。若已安装 Node.js，可额外执行 `node tests/probe.cjs` 验证浏览器探测脚本。
 
 ## 复杂订单工作台验收
 
@@ -56,6 +56,17 @@ uv run python -m ui_compare complex-demo --preview
 全流程的 `report.html` 保留通用的 `partial changed` 结论。6 个刻意无法配对的候选不会被标记为已覆盖。配对通过、仅存在这 6 个预期提示且检测到华东仓变化时，演示命令返回 0。额外的采集异常或未发现指定变化时返回 2。普通业务命令的退出码不变。
 
 离线回归可运行 `uv run python -m unittest tests.test_orders -v`。测试从模板读取候选语义，随机打乱两侧顺序 30 次，验证误配、漏配和遗漏待确认项会导致验收失败。实际浏览器、布局与跨域选择器仍以 Edge 运行结果为准。
+
+## 登录与目标页面确认
+
+`capture` 和 `discover --config` 默认分别启动旧版、新版的专用 Edge 窗口。配置中的 before / after 填最终业务 URL，包含需要的查询参数和哈希路由。无需配置登录 URL、账号或密码。
+
+1. 在两个窗口中分别完成登录和必要的二次验证。如果已保持登录，可直接回到终端按回车。
+2. 回车后检查两个独立会话。已到达目标页则保留当前页面状态。登录弹出新标签时，优先找同一浏览器上下文中的目标页。若停留在首页或登录页，工具在原会话再次打开配置的业务 URL。
+3. 仍未到达时，窗口保持打开。继续登录后按回车重试，或输入 q 取消。每轮只对未就绪的一侧重开一次，没有后台循环刷新。
+4. 两页就绪后核对业务记录、筛选条件和脱敏规则，输入 YES 开始发现或采集。登录页与业务页共用地址且没有密码框时，必须人工确认实际显示内容。可额外配置 state 校验同一业务标志。
+
+工具检查来源、路径、哈希和配置中给出的查询参数，允许追加其他参数及路径尾部斜杠。若系统永久改写路由，请使用实际登录后的稳定业务地址。不要在配置中填写临时票据。CDP 附加模式不导航已有页面，请先登录并手动到达目标页，再绑定。
 
 ## 自动发现与配对
 
@@ -94,7 +105,7 @@ uv run python -m ui_compare capture output/RUN_ID/scene.auto.local.json
 ## 手动配置两台服务器
 
 1. 复制 [examples/scene.json](examples/scene.json) 为 `scene.local.json`，替换两个测试地址、必查区域、业务标志及敏感区域。只使用脱敏测试数据、只读账号和获准的调试方式。
-2. 运行 `uv run python -m ui_compare capture scene.local.json`。工具启动两个独立的持久 Edge 窗口，目录分别为 `.profiles/before` 和 `.profiles/after`。在这两个原始标签页中完成登录并进入相同记录。若登录会新开标签，请用下面的附加模式选择目标页。
+2. 运行 `uv run python -m ui_compare capture scene.local.json`。工具启动两个独立的持久 Edge 窗口，目录分别为 `.profiles/before` 和 `.profiles/after`。在两个窗口完成登录，回终端按回车，等工具定位到目标页面。
 3. 确认权限、记录、排序、展开状态、缩放和页面加载情况。确认滚动不会触发保存或其他写操作。回到终端输入 `YES`，采集期间勿操作页面。按 Ctrl+C 尝试取消和恢复滚动位置。专用窗口在任务结束后关闭。
 4. 打开任务目录中的 `report.html`。先处理缺失、低覆盖和恢复失败，再对照变化。若公司禁止浏览器自动化，使用已脱敏的 PNG 和 `images` 命令。
 
@@ -114,7 +125,7 @@ uv run python -m ui_compare capture output/RUN_ID/scene.auto.local.json
 | `virtual` | 虚拟化或数据总量未知时设为 true。输出已取证部分，覆盖率标为未知。 |
 | `maxTiles`、`timeout` | 单区域默认最多 100 块，整个任务最多 1,000 块。采集时间预算默认 600 秒，不含人工登录、独立对比及清理。 |
 
-滚动步长以实际可见宽高的 90% 计算，末块靠边。按真实滚动坐标重建图像，重叠部分去重。固定设定的遮盖颜色 `#ff00fb` 和重叠冲突像素排除出可比范围。比较采用 RGB 最大通道绝对差大于阈值的像素，`--threshold` 默认 12。OpenCV 提取外轮廓，超过 500 个轮廓或环境缺少 OpenCV 时使用总包围框，仍记录全部变化像素。
+滚动步长以实际可见宽高的 90% 计算，末块靠边。按真实滚动坐标重建图像，重叠部分去重。遇到 CSS 圆角裁剪时，优先选取重叠区中无遮挡的像素。只有圆角遮挡样本的位置不计入可比面积，普通区域的像素冲突仍告警。旧快照不含圆角元数据，需重新采集才能应用该修正。固定设定的遮盖颜色 `#ff00fb` 和重叠冲突像素排除出可比范围。比较采用 RGB 最大通道绝对差大于阈值的像素，`--threshold` 默认 12。OpenCV 提取外轮廓，超过 500 个轮廓或环境缺少 OpenCV 时使用总包围框，仍记录全部变化像素。
 
 ## 输出和判读
 

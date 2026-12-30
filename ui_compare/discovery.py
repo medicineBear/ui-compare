@@ -202,6 +202,7 @@ def discover(pages, config, folder):
     # 不将地址中的查询参数和片段复制到新的文件。
     exported = result.copy()
     exported.pop("bindings", None)
+    exported.pop("_confirmed", None)
     for side in SIDES:
         url = urlsplit(result[side])
         exported[side] = url._replace(query="", fragment="").geturl()

@@ -42,17 +42,31 @@ MEASURE = """e => {
  const root=e===document.scrollingElement, b=e.getBoundingClientRect();
  const x=root?0:b.left+e.clientLeft, y=root?0:b.top+e.clientTop;
  const w=e.clientWidth,h=e.clientHeight;
+ const corners=[];
  let l=Math.max(0,x), t=Math.max(0,y), r=Math.min(innerWidth,x+w), d=Math.min(innerHeight,y+h);
  for(let a=e;a;a=a.parentElement || a.getRootNode().host){
    const s=getComputedStyle(a);
    if(s.transform!=='none' || parseFloat(s.zoom || 1)!==1 || s.rotate && s.rotate!=='none'
      || s.scale && s.scale!=='none') throw Error('transform');
-   if(a===e) continue;
    const q=a.getBoundingClientRect(), ax=q.left+a.clientLeft, ay=q.top+a.clientTop;
+   // 记录实际裁剪边界的圆角；滚动条占用的空间不缩小圆角所在的边框盒。
+   if(s.overflowX!=='visible' && s.overflowY!=='visible'){
+     for(const [v,dy] of [['Top',1],['Bottom',-1]]){
+       for(const [u,dx] of [['Left',1],['Right',-1]]){
+         const radius=s['border'+v+u+'Radius'];
+         if (!radius.endsWith('px') || radius.includes(' ') || !parseFloat(radius)) continue;
+         const bx=parseFloat(s['border'+u+'Width']), by=parseFloat(s['border'+v+'Width']);
+         const rad=Math.min(parseFloat(radius),q.width/2,q.height/2);
+         if(rad>Math.max(bx,by)) corners.push([
+           dx===1?q.left+bx:q.right-bx,dy===1?q.top+by:q.bottom-by,dx,dy,rad-bx,rad-by]);
+       }
+     }
+   }
+   if(a===e) continue;
    if(s.overflowX!=='visible'){ l=Math.max(l,ax);r=Math.min(r,ax+a.clientWidth) }
    if(s.overflowY!=='visible'){ t=Math.max(t,ay);d=Math.min(d,ay+a.clientHeight) }
  }
- return {x,y,w,h,l,t,r,d,sx:e.scrollLeft,sy:e.scrollTop,
+ return {x,y,w,h,l,t,r,d,corners,sx:e.scrollLeft,sy:e.scrollTop,
    width:e.scrollWidth,height:e.scrollHeight,rtl:getComputedStyle(e).direction==='rtl'}
 }"""
 READY = """() => document.readyState==='complete' && document.fonts.status==='loaded'
@@ -127,6 +141,11 @@ def preflight(pages, config):
     for page, side in zip(pages, SIDES):
         if origin(page.url) != origin(config[side]):
             raise StopRun("页面来源与配置不符，检查登录状态")
+        if config.get("_confirmed"):
+            from .session import ready
+
+            if not ready(page, config[side]):
+                raise StopRun("已离开确认的业务页面，请重新登录")
         values.append((environment(page), state(page, config, side)))
     if values[0] != values[1]:
         raise StopRun("显示环境或业务状态不一致")
@@ -166,12 +185,16 @@ def rectangle(frame, loc, insets):
     w, h = m["w"] - left - right, m["h"] - top - bottom
     l, t = max(x, m["l"]), max(y, m["t"])
     r, d = min(x + w, m["r"]), min(y + h, m["d"])
+    corners = m.get("corners", [])
     while frame.parent_frame:
         owner = frame.frame_element()
         try:
             p = owner.evaluate(MEASURE)
         finally:
             owner.dispose()
+        corners = [
+            [cx + p["x"], cy + p["y"], *rest] for cx, cy, *rest in corners
+        ] + p.get("corners", [])
         x, y = x + p["x"], y + p["y"]
         l, t = max(p["l"], l + p["x"]), max(p["t"], t + p["y"])
         r, d = min(p["r"], r + p["x"]), min(p["d"], d + p["y"])
@@ -191,6 +214,7 @@ def rectangle(frame, loc, insets):
         "size": [m["width"] - left - right, m["height"] - top - bottom],
         "window": [w, h],
         "clip": clip,
+        "corners": [[cx - clip[0], cy - clip[1], *rest] for cx, cy, *rest in corners],
         "scroll": [m["sx"], m["sy"]],
         "bounds": [origin_x, origin_y, w, h],
         "offset": [
@@ -313,7 +337,16 @@ def scan(page, config, side, rule, snap, folder, guard, budget):
         ):
             entry["issues"].append("实际位置越界")
             continue
-        tile(folder, entry, image, ox, oy, scroll=meta["scroll"], clip=meta["clip"])
+        tile(
+            folder,
+            entry,
+            image,
+            ox,
+            oy,
+            scroll=meta["scroll"],
+            clip=meta["clip"],
+            corners=meta["corners"],
+        )
 
 
 def collect(pages, config, path):
@@ -520,16 +553,19 @@ def run_edge(
                     elif demo:
                         browser_fixture(ctx)
                     page = ctx.pages[0] if ctx.pages else ctx.new_page()
-                    page.goto(config[side], wait_until="load", timeout=30000)
+                    page.goto(
+                        config[side],
+                        wait_until="load" if demo else "domcontentloaded",
+                        timeout=30000,
+                    )
                     pages.append(page)
             for p in pages:
                 p.set_default_timeout(5000)
             if not demo:
-                answer = input(
-                    "请完成登录，确认两页记录、排序、权限、缩放一致，已配置敏感区且允许只读滚动。输入 YES 采集："
-                )
-                if answer != "YES":
-                    raise KeyboardInterrupt
+                from .session import prepare
+
+                prepare(pages, owned, config, discover_only=discover_only)
+                config = {**config, "_confirmed": True}
             if discover_only or auto or "regions" not in config:
                 from .discovery import discover
 
