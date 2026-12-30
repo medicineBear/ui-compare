@@ -263,6 +263,9 @@ def compare(path, threshold=12, started=None):
         "regions": rows,
         "inventory": {s: snap["inventory"] for s, snap in snapshots.items()},
     }
+    log = path / "precheck.json"
+    if log.is_file() and not log.is_symlink():
+        result["precheck"] = json.loads(log.read_text(encoding="utf-8"))
     result["elapsed"] = round(time.monotonic() - started, 2)
     result["evidenceBytes"] = sum(f.stat().st_size for f in path.rglob("*.png"))
     save_json(path / "manifest.json", result)
@@ -271,6 +274,12 @@ def compare(path, threshold=12, started=None):
 
 
 def replay(source, target):
+    # 手动选区记录与原始任务绑定，重放时保留原确认信息。
+    log = source / "precheck.json"
+    if log.is_symlink():
+        raise ValueError("不接受预检查记录链接")
+    if log.is_file():
+        shutil.copyfile(log, target / "precheck.json")
     # 只导入清单引用的 PNG，拒绝外部路径和符号链接。
     for side in SIDES:
         base = source / side

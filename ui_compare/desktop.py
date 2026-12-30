@@ -102,7 +102,7 @@ class SelectionPreview(QDialog):
         layout.addWidget(label("核对两侧是否为同一业务区域", "section"))
         warnings = data["warnings"]
         message = (
-            "；".join(warnings)
+            ("\n" if len(warnings) <= 4 else "；").join(warnings)
             if warnings
             else "未发现明显的尺寸或结构差异。请核对弹窗内容和业务记录。"
         )
@@ -137,7 +137,8 @@ class SelectionPreview(QDialog):
             columns.addLayout(column, 1)
             w, h = item["size"]
             heading = row(column)
-            heading.addWidget(label(f"{title}   {w} × {h}", "section"))
+            revision = item.get("revision", 1)
+            heading.addWidget(label(f"{title} #{revision}   {w} × {h}", "section"))
             heading.addStretch()
             action = button(f"重选{title}", lambda s=side: self.choose(s))
             action.setAutoDefault(False)
@@ -718,7 +719,9 @@ class Window(QMainWindow):
         selected = data[2] if len(data) > 2 else []
         summary = "\n".join(selected)
         if selected:
-            summary += "\n授权后生成两侧临时预览，预览不写入报告目录。\n"
+            summary += (
+                "\n预览图不保存。确认采集后，报告将记录选区信息、提醒和重选操作。\n"
+            )
             self.raise_()
             self.activateWindow()
         names = [self.names[key] for key in self.pair]

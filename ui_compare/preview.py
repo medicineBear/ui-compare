@@ -1,5 +1,6 @@
 """手动选区的只读预检查。只返回内存缩略图与数量，不保存页面内容。"""
 
+from datetime import datetime
 from io import BytesIO
 
 import numpy as np
@@ -12,12 +13,30 @@ from .discovery import inspect_page
 from .progress import update
 from .session import ready
 
+MIN_EDGE = 50
+
 
 def warnings_for(items):
     old, new = items
     warnings = []
     w, h = old["size"]
     x, y = new["size"]
+    small = [
+        f"{title} {item['size'][0]} × {item['size'][1]}"
+        for title, item in zip(dialog.TITLES, items)
+        if min(item["size"]) < MIN_EDGE
+    ]
+    if small:
+        warnings.append(
+            "选区过小（" + "，".join(small) + "），请核对是否只选中了局部控件"
+        )
+    if old.get("tag") and new.get("tag") and old["tag"] != new["tag"]:
+        warnings.append(f"元素类型不一致（旧版 {old['tag']}，新版 {new['tag']}）")
+    if all(
+        not item["frames"] and not item.get("detectedRegions", item["regions"])
+        for item in items
+    ):
+        warnings.append("两侧均未发现 iframe 和滚动容器，请核对是否选中了完整弹窗")
     if (
         max(w, x) >= 1.5 * min(w, x)
         or max(h, y) >= 1.5 * min(h, y)
@@ -72,7 +91,10 @@ def inspect_selection(page, side, config):
     )
     guard()
     return {
+        **config["_selectionMeta"][side],
         "image": thumbnail(image),
+        "bounds": meta["bounds"],
+        "detectedRegions": len(regions),
         "size": meta["window"],
         "visibleSize": image.size,
         "clipped": tuple(meta["window"]) != image.size,
@@ -90,3 +112,42 @@ def precheck(pages, config):
     for side, page in zip(SIDES, pages):
         dialog.check(page, config, side)
     return {"items": items, "warnings": warnings_for(items)}
+
+
+def timestamp():
+    return datetime.now().astimezone().isoformat(timespec="milliseconds")
+
+
+def record_preview(result, repick, cancelled):
+    # 只复制核对所需的字段，不写入图片、元素标题、规则、URL 和选择器。
+    fields = (
+        "revision",
+        "tag",
+        "size",
+        "bounds",
+        "visibleSize",
+        "frames",
+        "regions",
+        "detectedRegions",
+        "clipped",
+        "incomplete",
+    )
+    return {
+        "at": timestamp(),
+        "action": "cancelRepick" if cancelled else "repick" if repick else "initial",
+        "side": repick,
+        "warnings": list(result["warnings"]),
+        "selections": {
+            side: {key: item[key] for key in fields}
+            for side, item in zip(SIDES, result["items"])
+        },
+    }
+
+
+def confirmed_history(checks):
+    return {
+        "checks": checks,
+        "repickCount": sum(check["action"] == "repick" for check in checks),
+        "confirmedAt": timestamp(),
+        "decision": "continueWithWarnings" if checks[-1]["warnings"] else "confirm",
+    }

@@ -8,6 +8,9 @@ main{max-width:1480px;margin:auto;padding:3vw}header,section{padding:22px;backgr
 h1,h2,p{margin:0 0 10px}h1{font-size:27px}h2{font-size:20px}small,summary{color:#486782}
 b{color:#00695b}.warn{color:#aa4415}article{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 figure{margin:0}img{width:100%;max-height:540px;object-fit:contain;object-position:top;border:1px solid #d4dfe5}
+.checks{overflow-x:auto;margin:12px 0}.checks table{border-collapse:collapse;width:100%;font-size:14px}
+.checks th,.checks td{text-align:left;vertical-align:top;padding:8px;border-bottom:1px solid #d8e2eb}
+.checks th{background:#f0f5f8}.checks td:first-child{min-width:135px}
 summary{cursor:pointer}code{overflow-wrap:anywhere}a{color:inherit}ul{margin-top:4px}
 @media(max-width:760px){article{grid-template-columns:1fr}}
 """
@@ -40,6 +43,45 @@ def fixed_summary(info):
     )
 
 
+def precheck_html(history):
+    checks = history["checks"]
+    override = history["decision"] == "continueWithWarnings"
+    decision = "有提醒，人工确认继续对比" if override else "人工确认采集"
+    html = [
+        '<details class="checks"' + (" open" if override else "") + ">",
+        f"<summary>手动选区预检查 · 共 {len(checks)} 轮 · 完成重选 {int(history['repickCount'])} 次 · {decision}</summary>",
+        "<small>两侧独立编号。重选成功后仅该侧编号递增，取消重选不计入完成次数。坐标为选区左上角。</small>",
+        "<table><thead><tr><th>操作</th><th>旧版</th><th>新版</th><th>当轮提醒</th></tr></thead><tbody>",
+    ]
+    for index, check in enumerate(checks, 1):
+        side = {"before": "旧版", "after": "新版"}.get(check["side"], "")
+        action = {
+            "initial": "初始选区",
+            "repick": f"重选{side}",
+            "cancelRepick": f"取消重选{side}",
+        }[check["action"]]
+        html.append(
+            f"<tr><td>第 {index} 轮 · {action}<br><small>{escape(check['at'])}</small></td>"
+        )
+        for key in ("before", "after"):
+            item = check["selections"][key]
+            x, y, w, h = map(int, item["bounds"])
+            html.append(
+                f"<td>#{int(item['revision'])}　{escape(item['tag'])}　{w} × {h}<br>"
+                f"<small>坐标 ({x}, {y})<br>iframe {int(item['frames'])} 个 · 可采集滚动容器 {int(item['regions'])} 个</small></td>"
+            )
+        warnings = "<br>".join(escape(message) for message in check["warnings"])
+        html.append(
+            '<td class="warn">' + warnings + "</td></tr>"
+            if warnings
+            else "<td>无提醒</td></tr>"
+        )
+    html.append(
+        f'</tbody></table><small>{escape(history["confirmedAt"])} · {decision}　<a href="precheck.json">查看预检查记录</a></small></details>'
+    )
+    return "".join(html)
+
+
 def render(path, result):
     status = {
         "complete": "配置范围已采集",
@@ -66,6 +108,8 @@ def render(path, result):
             "<small>红色标出差异，灰色表示不可比。点击图片查看原尺寸。"
             "只比较已配置的范围，视口和分块可能包含同一变化。坐标以各区域左上角为原点。</small>"
         )
+    if result.get("precheck"):
+        html.append(precheck_html(result["precheck"]))
     if result.get("scrollCoverage"):
         progress = []
         for side, title in (("before", "旧版"), ("after", "新版")):

@@ -1,5 +1,6 @@
 """使用实际截图裁剪、遮挡和发现代码，模拟 Edge 标签页和人工点选。"""
 
+import json
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -10,8 +11,11 @@ from PIL import Image
 
 from tests.test_browser import mock_page
 from ui_compare import browser, dialog
-from ui_compare.preview import warnings_for
+from ui_compare.compare import compare, replay
+from ui_compare.core import new_run
+from ui_compare.preview import confirmed_history, warnings_for
 from ui_compare.progress import Cancelled
+from ui_compare.report import precheck_html
 from ui_compare.workbench import Desk
 
 
@@ -111,7 +115,8 @@ class PreviewTests(TestCase):
             with patch.object(dialog, "pick", return_value=replacement) as pick:
                 result = self.preview(side)
                 pick.assert_called_once_with(self.pages[i], dialog.TITLES[i])
-            self.assertFalse(result["warnings"])
+            self.assertFalse(any("尺寸差异较大" in w for w in result["warnings"]))
+            self.assertTrue(any("选区过小" in w for w in result["warnings"]))
             self.assertIs(self.desk.pending[2]["_dialogs"][other], retained)
             self.assertIs(self.desk.pending[2]["_dialogs"][side], replacement)
         self.assertFalse(list(self.desk.root.iterdir()))
@@ -129,3 +134,97 @@ class PreviewTests(TestCase):
         with self.assertRaisesRegex(browser.StopRun, "未获准"):
             self.preview()
         self.pages[0].screenshot.assert_not_called()
+
+    def test_cell_warnings(self):
+        old = {**item([107, 30], 0, 0), "tag": "td"}
+        new = {**item([107, 29], 0, 0), "tag": "th"}
+        warnings = warnings_for([old, new])
+        self.assertEqual(len(warnings), 3)
+        for text in [
+            "选区过小",
+            "元素类型不一致",
+            "旧版 td",
+            "新版 th",
+            "两侧均未发现",
+        ]:
+            self.assertIn(text, "".join(warnings))
+        normal = {**item([50, 50], 0, 1), "tag": "div"}
+        self.assertEqual(warnings_for([normal, normal]), [])
+        self.assertEqual(len(warnings_for([normal, {**normal, "size": [49, 50]}])), 1)
+        self.assertEqual(len(warnings_for([normal, {**normal, "tag": "section"}])), 1)
+        self.assertEqual(len(warnings_for([item([500, 400], 0, 0)] * 2)), 1)
+
+    def test_history_and_manual_override(self):
+        self.preview()
+        with patch.object(dialog, "pick", return_value=root(20)):
+            self.preview("before")
+        with patch.object(dialog, "pick", side_effect=Cancelled("取消")):
+            self.preview("after")
+        with patch.object(dialog, "pick", return_value=root(20)):
+            self.preview("after")
+        self.assertFalse(list(self.desk.root.iterdir()))
+        file, *_ = self.desk.capture(
+            ignore_time="time", value_masks={"dates": True, "rules": ["SO-{数字}"]}
+        )
+        path = file.parent
+        raw = (path / "precheck.json").read_text(encoding="utf-8")
+        for private in ["订单", "SO-", "https://", "image", "selector"]:
+            self.assertNotIn(private, raw)
+        history = json.loads(raw)
+        self.assertEqual(history["decision"], "continueWithWarnings")
+        self.assertEqual(history["repickCount"], 2)
+        checks = history["checks"]
+        self.assertEqual(
+            [c["action"] for c in checks],
+            ["initial", "repick", "cancelRepick", "repick"],
+        )
+        self.assertEqual(
+            [c["side"] for c in checks], [None, "before", "after", "after"]
+        )
+        self.assertEqual(
+            [
+                [c["selections"][s]["revision"] for s in ("before", "after")]
+                for c in checks
+            ],
+            [[1, 1], [2, 1], [2, 1], [2, 2]],
+        )
+        self.assertEqual(
+            checks[0]["selections"]["after"], checks[1]["selections"]["after"]
+        )
+        self.assertEqual(checks[1]["selections"], checks[2]["selections"])
+        self.assertEqual(checks[-1]["selections"]["after"]["bounds"], [2, 3, 20, 20])
+        self.assertEqual(
+            json.loads((path / "manifest.json").read_text(encoding="utf-8"))[
+                "precheck"
+            ],
+            history,
+        )
+        html = file.read_text(encoding="utf-8")
+        for text in [
+            "初始选区",
+            "重选旧版",
+            "取消重选新版",
+            "人工确认继续对比",
+            "选区过小",
+        ]:
+            self.assertIn(text, html)
+        output = new_run(self.desk.root)
+        replay(path, output)
+        self.assertEqual(compare(output)["precheck"], history)
+
+    def test_cleared_warning_and_html_escaping(self):
+        self.preview()
+        checks = self.desk.pending[2]["_prechecks"]
+        checks[0]["warnings"] = ["<script>test</script>"]
+        history = confirmed_history(
+            [
+                *checks,
+                {**checks[0], "warnings": [], "action": "repick", "side": "after"},
+            ]
+        )
+        self.assertEqual(history["decision"], "confirm")
+        html = precheck_html(history)
+        self.assertIn("人工确认采集", html)
+        self.assertIn("无提醒", html)
+        self.assertNotIn("<script>", html)
+        self.assertNotIn("人工确认继续对比", html)

@@ -76,6 +76,7 @@ def bind_manual(pages, config, repick=None):
     states = dict(config.get("_states", {}))
     roots = dict(config.get("_dialogs", {}))
     details = list(config.get("_selection", ["", ""]))
+    metadata = dict(config.get("_selectionMeta", {}))
     for index, (side, title, page) in enumerate(zip(SIDES, TITLES, pages)):
         if repick is not None and side != repick:
             check(page, config, side)
@@ -88,6 +89,10 @@ def bind_manual(pages, config, repick=None):
         if "details" not in props:
             raise StopRun(f"{title}选区已不可见，请重新点选")
         info = props["details"].json_value()
+        metadata[side] = {
+            "tag": info["tag"],
+            "revision": metadata.get(side, {}).get("revision", 0) + 1,
+        }
         details[index] = (
             f"{title} · {info['tag']} · {info['width']} × {info['height']} · {info['label'] or '未提供标题'}"
         )
@@ -99,6 +104,7 @@ def bind_manual(pages, config, repick=None):
         "_states": states,
         "_dialogs": roots,
         "_selection": details,
+        "_selectionMeta": metadata,
     }
     for side, page in zip(SIDES, pages):
         check(page, result, side)

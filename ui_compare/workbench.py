@@ -25,7 +25,7 @@ from .browser import (
 from .compare import compare
 from .core import SIDES, new_run, save_json
 from .discovery import discover
-from .preview import precheck
+from .preview import confirmed_history, precheck, record_preview
 from .progress import Cancelled, listening, update
 from .session import ready
 
@@ -152,7 +152,7 @@ class Desk:
         left, right, config = self.pending
         pages = [self.selected(k) for k in (left, right)]
         config = {**config, "ignoreTime": ignore_time, "valueMasks": value_masks}
-        note = ""
+        cancelled = False
         if repick is not None:
             if repick not in SIDES:
                 raise StopRun("无效的重选方向")
@@ -161,8 +161,11 @@ class Desk:
             except Cancelled:
                 # Esc 仅放弃本次重选。桌面工具的取消仍由 update 中断任务。
                 update()
-                note = "已取消重选，保留原选区。"
+                cancelled = True
         result = precheck(pages, config)
+        checks = config.setdefault("_prechecks", [])
+        checks.append(record_preview(result, repick, cancelled))
+        note = "已取消重选，保留原选区。" if cancelled else ""
         self.pending = (left, right, config)
         return {**result, "note": note, "selection": config["_selection"]}
 
@@ -174,6 +177,11 @@ class Desk:
         if value_masks:
             config["valueMasks"] = value_masks
         self.pending = None
+        history = (
+            confirmed_history(config.pop("_prechecks"))
+            if config.get("_prechecks")
+            else None
+        )
         start = time.monotonic()
         update("检查页面和框架", 2)
         pages = [self.selected(k) for k in (left, right)]
@@ -196,6 +204,8 @@ class Desk:
             ) from None
         except OSError:
             raise StopRun("无法创建报告目录，请检查目录名长度及写入权限。") from None
+        if history:
+            save_json(output / "precheck.json", history)
         try:
             config = discover(pages, config, output)
             update(
