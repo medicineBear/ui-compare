@@ -39,6 +39,13 @@ class DesktopTests(unittest.TestCase):
         with self.assertRaises(browser.StopRun):
             self.desk.prepare(*self.keys, "auto")
 
+    def test_refresh_keeps_tab_when_title_is_unavailable(self):
+        self.pages[1].title.side_effect = workbench.BrowserError("navigation")
+        items = self.desk.refresh()
+        self.assertEqual([key for key, _ in items], self.keys)
+        self.assertIn("未命名页面", items[1][1])
+        self.assertIs(self.desk.selected(items[1][0]), self.pages[1])
+
     def test_new_origin_after_confirmation(self):
         self.pages[0].frames.append(
             Mock(url="https://warehouse.test/detail?ticket=private")

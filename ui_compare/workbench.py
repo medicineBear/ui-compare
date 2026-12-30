@@ -77,13 +77,17 @@ class Desk:
         self.context.pages[0].wait_for_timeout(20)
         self.tabs = {}
         labels = []
-        for page in self.context.pages:
+        for page in list(self.context.pages):
             url = page.url
             try:
                 host = site(url)
-                title = " ".join(page.title().split())[:80]
-            except (BrowserError, StopRun, ValueError):
+            except (StopRun, ValueError):
                 continue
+            try:
+                title = " ".join(page.title().split())[:80]
+            except BrowserError:
+                # 标题暂时不可读时，仍允许用户根据来源定位。
+                title = ""
             if page.is_closed() or page.url != url:
                 continue
             token = str(id(page))

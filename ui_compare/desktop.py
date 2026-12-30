@@ -11,13 +11,15 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QFrame,
-    QGridLayout,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QMainWindow,
     QMessageBox,
     QProgressBar,
     QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
@@ -39,6 +41,10 @@ QPushButton:hover,QComboBox:focus { border-color:#13776c; background:#effaf8 }
 QPushButton#primary { background:#076a60; color:white; font-weight:600; padding:12px 24px; border:none }
 QPushButton#primary:hover { background:#00564d }
 QPushButton:disabled,QComboBox:disabled,QPushButton#primary:disabled { background:#e2eaf0; color:#75899b; border:none }
+QTableWidget { border:1px solid #d8e2eb; border-radius:6px; background:white; }
+QTableWidget QPushButton { margin:4px; padding:4px; }
+QTableWidget QPushButton:checked { background:#076a60; border-color:#076a60; color:white; }
+QTableWidget QPushButton:checked:disabled { background:#608885; }
 QProgressBar { border:none; background:#dee8ee; border-radius:4px; max-height:8px }
 QProgressBar::chunk { background:#079780; border-radius:4px }
 """
@@ -116,26 +122,27 @@ class Window(QMainWindow):
         )
         pages = panel(main)
         pages.addWidget(label("02    选择对比页面", "section"))
-        grid = QGridLayout()
-        grid.setColumnStretch(1, 1)
-        grid.setVerticalSpacing(10)
-        pages.addLayout(grid)
-        self.selectors = []
-        self.focus = []
-        for index, title in enumerate(("旧版", "新版")):
-            grid.addWidget(label(title), index, 0)
-            box = QComboBox()
-            box.setMinimumContentsLength(16)
-            box.setSizeAdjustPolicy(
-                QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
-            )
-            box.setPlaceholderText("选择标签页")
-            self.selectors.append(box)
-            grid.addWidget(box, index, 1)
-            show = button("定位", lambda b=box: self.send("focus", b.currentData()))
-            self.focus.append(show)
-            grid.addWidget(show, index, 2)
-            box.currentIndexChanged.connect(self.controls)
+        self.pair = (None, None)
+        self.names = {}
+        self.choices = {}
+        self.table = QTableWidget(0, 4)
+        self.table.horizontalHeader().hide()
+        self.table.verticalHeader().hide()
+        self.table.verticalHeader().setDefaultSectionSize(44)
+        self.table.horizontalHeader().setSectionResizeMode(
+            0, QHeaderView.ResizeMode.Stretch
+        )
+        for column in (1, 2, 3):
+            self.table.setColumnWidth(column, 76)
+        self.table.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
+        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.table.setShowGrid(False)
+        self.table.setWordWrap(False)
+        self.table.setMinimumHeight(134)
+        self.table.setMaximumHeight(218)
+        pages.addWidget(self.table)
+        settings = row(pages)
+        settings.addWidget(label("范围"))
         self.scope = QComboBox()
         for title, key in [
             ("自动识别页面或弹窗", "auto"),
@@ -143,10 +150,9 @@ class Window(QMainWindow):
             ("仅当前弹窗", "dialog"),
         ]:
             self.scope.addItem(title, key)
-        grid.addWidget(label("范围"), 2, 0)
-        grid.addWidget(self.scope, 2, 1)
+        settings.addWidget(self.scope, 1)
         self.switch = button("互换", self.swap)
-        grid.addWidget(self.switch, 2, 2)
+        settings.addWidget(self.switch)
         self.auto = QCheckBox("完成后自动打开 HTML 报告")
         self.auto.setChecked(True)
         pages.addWidget(self.auto)
@@ -171,7 +177,7 @@ class Window(QMainWindow):
         actions.addWidget(self.stop)
         self.start = button("开始对比", self.prepare, True)
         actions.addWidget(self.start)
-        main.addStretch()
+        main.setStretchFactor(pages.parentWidget(), 1)
         self.controls()
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.receive)
@@ -183,23 +189,48 @@ class Window(QMainWindow):
             self.launch,
             self.demo,
             self.refresh,
-            self.switch,
             self.scope,
-            *self.selectors,
+            self.table,
         ):
             widget.setEnabled(idle)
-        a, b = [box.currentData() for box in self.selectors]
-        for show, key in zip(self.focus, (a, b)):
-            show.setEnabled(idle and bool(key))
+        a, b = self.pair
+        self.switch.setEnabled(idle and bool(a and b))
+        for key, buttons in self.choices.items():
+            for side, choice in enumerate(buttons):
+                choice.setChecked(self.pair[side] == key)
         self.start.setEnabled(idle and bool(a and b and a != b))
         self.stop.setEnabled(self.busy and not self.worker.cancel.is_set())
         self.view.setEnabled(self.report is not None)
 
+    def assign(self, side, key):
+        if key not in self.names or self.busy:
+            return
+        pair = list(self.pair)
+        if pair[1 - side] == key:
+            pair[1 - side] = pair[side]
+        pair[side] = key
+        self.pair = tuple(pair)
+        self.selection_status()
+        self.controls()
+
+    def selection_status(self):
+        if len(self.names) < 2:
+            self.status.setText(
+                "请在工具打开的同一 Edge 窗口打开两个 HTTP(S) 页面，加载完成后刷新。"
+            )
+        elif all(self.pair):
+            keys = list(self.names)
+            old, new = (keys.index(key) + 1 for key in self.pair)
+            self.status.setText(
+                f"旧版第 {old} 行 · 新版第 {new} 行，可用「定位」核对后开始对比。"
+            )
+        else:
+            self.status.setText("请在不同的标签页行中分别点击「旧版」和「新版」。")
+
     def swap(self):
-        a, b = self.selectors
-        old = a.currentIndex()
-        a.setCurrentIndex(b.currentIndex())
-        b.setCurrentIndex(old)
+        self.pair = self.pair[::-1]
+        self.selection_status()
+        self.controls()
 
     def send(self, command, *args):
         self.busy = True
@@ -222,7 +253,7 @@ class Window(QMainWindow):
         self.progress(0)
         self.send(
             "prepare",
-            *[b.currentData() for b in self.selectors],
+            *self.pair,
             self.scope.currentData(),
         )
 
@@ -235,24 +266,37 @@ class Window(QMainWindow):
         self.stop.setEnabled(False)
         self.status.setText("正在取消，请等待当前操作结束并恢复滚动位置…")
 
-    def tabs(self, items):
+    def tabs(self, items, selected=None):
         self.connected = True
-        for box in self.selectors:
-            old = box.currentData()
-            box.clear()
-            for key, name in items:
-                box.addItem(name, key)
-            box.setCurrentIndex(box.findData(old) if old else -1)
-        self.badge.setText(f"已连接  ·  {len(items)} 个网页")
-        self.status.setText(
-            "请选择旧版和新版，可用「定位」检查实际标签页。"
-            if len(items) >= 2
-            else "请打开两个 HTTP(S) 页面后刷新。"
+        self.names = dict(items)
+        # 同标题、同 URL 也可能是不同的业务记录。刷新后仅按原标签身份恢复。
+        self.pair = tuple(
+            key if key in self.names else None for key in (selected or self.pair)
         )
+        self.choices = {}
+        self.table.setRowCount(0)
+        self.table.setRowCount(len(items))
+        for index, (key, name) in enumerate(items):
+            item = QTableWidgetItem(name)
+            item.setToolTip(name)
+            self.table.setItem(index, 0, item)
+            self.choices[key] = []
+            for side, title in enumerate(("旧版", "新版")):
+                choice = button(title, lambda s=side, k=key: self.assign(s, k))
+                choice.setCheckable(True)
+                choice.setAccessibleName(f"第 {index + 1} 个标签页设为{title}")
+                self.table.setCellWidget(index, side + 1, choice)
+                self.choices[key].append(choice)
+            self.table.setCellWidget(
+                index, 3, button("定位", lambda k=key: self.send("focus", k))
+            )
+        self.badge.setText(f"已连接  ·  {len(items)} 个网页")
+        self.selection_status()
+        self.controls()
 
     def confirm(self, data):
         scope, extra = data
-        names = [b.currentText() for b in self.selectors]
+        names = [self.names[key] for key in self.pair]
         details = "\n".join(extra) or "无"
         msg = QMessageBox(self)
         msg.setWindowTitle("确认采集范围")
@@ -288,9 +332,7 @@ class Window(QMainWindow):
                 self.tabs(value)
             elif kind == "demo":
                 items, keys = value
-                self.tabs(items)
-                for box, key in zip(self.selectors, keys):
-                    box.setCurrentIndex(box.findData(key))
+                self.tabs(items, keys)
                 self.scope.setCurrentIndex(0)
                 self.status.setText(
                     "已选择演示页。可直接比较，也可先在两侧点击「查看订单详情」。"
@@ -382,11 +424,13 @@ def main():
 
         window.show()
         app.processEvents()
-        window.tabs([("a", "旧版"), ("b", "新版")])
-        for i, box in enumerate(window.selectors):
-            box.setCurrentIndex(i)
+        items = [("a", "订单"), ("b", "订单"), ("c", "订单")]
+        window.tabs(items)
+        window.table.cellWidget(1, 1).click()
+        window.table.cellWidget(2, 2).click()
+        window.tabs(items[::-1])
         window.swap()
-        if not window.start.isEnabled() or window.selectors[0].currentData() != "b":
+        if not window.start.isEnabled() or window.pair != ("c", "b"):
             return 2
         with sync_playwright() as pw, TemporaryDirectory() as folder:
             path = new_run(folder)
