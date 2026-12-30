@@ -6,7 +6,7 @@ from queue import Empty
 from tempfile import TemporaryDirectory
 
 from PySide6.QtCore import QSettings, Qt, QTimer, QUrl
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtGui import QDesktopServices, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -30,7 +30,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .core import run_path
+from .core import SIDES, run_path
 from .mask_profiles import MaskProfiles, profile_name
 from .value_masks import mask_count, normalize_masks
 from .workbench import Worker, data_dir
@@ -88,6 +88,110 @@ def row(layout):
     line = QHBoxLayout()
     layout.addLayout(line)
     return line
+
+
+class SelectionPreview(QDialog):
+    """并排显示两侧选区，以同一比例缩放，警告不阻止继续。"""
+
+    def __init__(self, parent, data):
+        super().__init__(parent)
+        self.setWindowTitle("手动选区预检查")
+        self.repick = None
+        layout = QVBoxLayout(self)
+        layout.setSpacing(12)
+        layout.addWidget(label("核对两侧是否为同一业务区域", "section"))
+        warnings = data["warnings"]
+        message = (
+            "；".join(warnings)
+            if warnings
+            else "未发现明显的尺寸或结构差异。请核对弹窗内容和业务记录。"
+        )
+        note = label(data.get("note", "") + message)
+        note.setWordWrap(True)
+        note.setStyleSheet(
+            "padding:10px;border-radius:6px;"
+            + (
+                "background:#fff1d6;color:#864508"
+                if warnings
+                else "background:#dcf4ed;color:#075949"
+            )
+        )
+        layout.addWidget(note)
+        columns = row(layout)
+        columns.setSpacing(16)
+        available = self.screen().availableGeometry()
+        width = min(420, max(230, (available.width() - 160) // 2))
+        # 固定提示行高，避免长警告换行后挤压两侧缩略图和统计行。
+        note.ensurePolished()
+        note.setFixedHeight(note.heightForWidth(2 * width + columns.spacing()))
+        height = min(290, max(130, available.height() - 320 - note.height()))
+        scale = min(
+            min(width / item["size"][0], height / item["size"][1])
+            for item in data["items"]
+        )
+        for side, title, item, selection in zip(
+            SIDES, ("旧版", "新版"), data["items"], data["selection"]
+        ):
+            column = QVBoxLayout()
+            column.setSpacing(8)
+            columns.addLayout(column, 1)
+            w, h = item["size"]
+            heading = row(column)
+            heading.addWidget(label(f"{title}   {w} × {h}", "section"))
+            heading.addStretch()
+            action = button(f"重选{title}", lambda s=side: self.choose(s))
+            action.setAutoDefault(False)
+            heading.addWidget(action)
+            image = label("")
+            image.setFixedSize(width, height)
+            image.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            image.setStyleSheet(
+                "background:#e9eff4;border:1px solid #cddce4;border-radius:6px"
+            )
+            pixmap = QPixmap()
+            if pixmap.loadFromData(item["image"], "PNG"):
+                visible_w, visible_h = item.get("visibleSize", item["size"])
+                image.setPixmap(
+                    pixmap.scaled(
+                        max(1, round(visible_w * scale) - 2),
+                        max(1, round(visible_h * scale) - 2),
+                        Qt.AspectRatioMode.KeepAspectRatio,
+                        Qt.TransformationMode.SmoothTransformation,
+                    )
+                )
+            else:
+                image.setText("无法读取预览，请重选")
+            column.addWidget(image)
+            column.addWidget(
+                label(
+                    f"iframe 共 {item['frames']} 个    可采集滚动容器 {item['regions']} 个"
+                )
+            )
+            column.addSpacing(2)
+            description = label(selection, "hint")
+            description.setToolTip(selection)
+            description.setFixedWidth(width)
+            description.setText(
+                description.fontMetrics().elidedText(
+                    selection, Qt.TextElideMode.ElideRight, width - 6
+                )
+            )
+            column.addWidget(description)
+        footer = row(layout)
+        footer.addWidget(label("仅预览当前可见部分，确认后才会滚动采集。", "hint"))
+        footer.addStretch()
+        cancel = button("取消", self.reject)
+        cancel.setDefault(True)
+        footer.addWidget(cancel)
+        proceed = button(
+            "仍然继续对比" if warnings else "确认并采集", self.accept, True
+        )
+        proceed.setAutoDefault(False)
+        footer.addWidget(proceed)
+
+    def choose(self, side):
+        self.repick = side
+        self.reject()
 
 
 class MaskDialog(QDialog):
@@ -507,10 +611,11 @@ class Window(QMainWindow):
                 "focus": "正在定位…",
                 "prepare": "正在核对页面…",
                 "diagnose": "正在检查两侧弹窗…",
+                "preview": "正在检查选区，请查看 Edge…",
                 "capture": "正在采集，请勿操作 Edge…",
             }[command]
         )
-        self.stop.setEnabled(command in ("prepare", "capture"))
+        self.stop.setEnabled(command in ("prepare", "preview", "capture"))
 
     def set_folder(self, folder):
         self.base = folder
@@ -537,7 +642,7 @@ class Window(QMainWindow):
             answer = QMessageBox.question(
                 self,
                 "手动点选弹窗区域",
-                "接下来将依次切换到旧版和新版。移动鼠标查看边框，滚轮向上扩大、向下缩小，单击选中整个弹窗。\n\n请在主文档点选弹窗外框，内部 iframe 和滚动区将自动发现。按 Esc 退出。两侧选完后还需确认才会截图。",
+                "接下来将依次切换到旧版和新版。移动鼠标查看边框，滚轮向上扩大、向下缩小，单击选中整个弹窗。\n\n请在主文档点选弹窗外框，内部 iframe 和滚动区将自动发现。按 Esc 退出。两侧选完后确认来源，再生成临时预览。",
                 QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel,
                 QMessageBox.StandardButton.Cancel,
             )
@@ -613,31 +718,56 @@ class Window(QMainWindow):
         selected = data[2] if len(data) > 2 else []
         summary = "\n".join(selected)
         if selected:
-            summary += "\n手动选区允许标题不同，请核对两侧是否为同一业务弹窗。\n"
+            summary += "\n授权后生成两侧临时预览，预览不写入报告目录。\n"
             self.raise_()
             self.activateWindow()
         names = [self.names[key] for key in self.pair]
         details = "\n".join(extra) or "无"
         msg = QMessageBox(self)
-        msg.setWindowTitle("确认采集范围")
+        msg.setWindowTitle("确认预览及采集来源" if selected else "确认采集范围")
         msg.setTextFormat(Qt.TextFormat.PlainText)
-        msg.setText("即将对比" + ("当前弹窗" if scope == "dialog" else "主页面"))
+        msg.setText(
+            "预览手动选区"
+            if selected
+            else ("即将对比当前弹窗" if scope == "dialog" else "即将对比主页面")
+        )
         msg.setInformativeText(
             f"旧版  {names[0]}\n新版  {names[1]}\n{summary}\n时间  {self.time_mode.currentText()}\n自定义遮挡  {mask_count(self.value_masks)} 项\n保存到  {self.destination}\n\n需额外授权的框架来源\n{details}\n\n请确认记录一致、有权采集以上来源。工具会自动滚动并尝试恢复位置。输入控件会遮盖，其他业务文字可能保存在本机报告中。"
         )
-        yes = msg.addButton("确认并采集", QMessageBox.ButtonRole.AcceptRole)
+        yes = msg.addButton(
+            "授权并预览" if selected else "确认并采集",
+            QMessageBox.ButtonRole.AcceptRole,
+        )
         no = msg.addButton("返回", QMessageBox.ButtonRole.RejectRole)
         msg.setDefaultButton(no)
         msg.exec()
-        if msg.clickedButton() == yes:
-            self.send(
-                "capture",
-                self.destination,
-                self.time_mode.currentData(),
-                self.value_masks,
-            )
-        else:
+        if msg.clickedButton() != yes:
             self.status.setText("未开始采集")
+        elif selected:
+            self.request_preview()
+        else:
+            self.start_capture()
+
+    def start_capture(self):
+        self.send(
+            "capture", self.destination, self.time_mode.currentData(), self.value_masks
+        )
+
+    def request_preview(self, repick=None):
+        self.send("preview", self.time_mode.currentData(), self.value_masks, repick)
+
+    def show_preview(self, data):
+        self.raise_()
+        self.activateWindow()
+        dialog = SelectionPreview(self, data)
+        accepted = dialog.exec()
+        dialog.deleteLater()
+        if accepted:
+            self.start_capture()
+        elif dialog.repick is not None:
+            self.request_preview(dialog.repick)
+        else:
+            self.status.setText("已取消预检查，未开始采集")
 
     def receive(self):
         while True:
@@ -664,9 +794,12 @@ class Window(QMainWindow):
                 )
             elif kind == "focus":
                 self.status.setText("已定位标签页")
-            elif kind == "prepare":
+            elif kind in ("prepare", "preview"):
                 if not self.worker.cancel.is_set():
-                    self.confirm(value)
+                    if kind == "preview":
+                        self.show_preview(value)
+                    else:
+                        self.confirm(value)
                 else:
                     self.status.setText("已取消")
             elif kind in ("diagnose", "dialog_mismatch"):

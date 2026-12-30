@@ -257,3 +257,81 @@ class TabPickerTests(unittest.TestCase):
             self.assertTrue(worker.requests.empty())
             self.assertTrue(window.start.isEnabled())
             app.processEvents()
+
+    def test_selection_preview_buttons(self):
+        with (
+            patch.dict(os.environ, {"QT_QPA_PLATFORM": "offscreen"}),
+            TemporaryDirectory() as root,
+        ):
+            from PIL import Image
+            from PySide6.QtWidgets import QPushButton
+
+            from ui_compare.desktop import (
+                QApplication,
+                QMessageBox,
+                SelectionPreview,
+                Window,
+                Worker,
+            )
+            from ui_compare.preview import thumbnail
+
+            app = QApplication.instance() or QApplication([])
+            worker = Worker(Path(root))
+            window = Window(worker)
+            self.addCleanup(window.deleteLater)
+            window.tabs([("a", "旧"), ("b", "新")], ("a", "b"))
+            window.destination = Path(root) / "test"
+            selection = ["旧版", "新版"]
+
+            def authorize(box):
+                next(b for b in box.buttons() if b.text() == "授权并预览").click()
+
+            with patch.object(QMessageBox, "exec", authorize):
+                window.confirm(("dialog", [], selection))
+            self.assertEqual(
+                worker.requests.get_nowait(),
+                ("preview", ("off", window.value_masks, None)),
+            )
+            item = {
+                "size": [520, 404],
+                "regions": 2,
+                "frames": 3,
+                "image": thumbnail(Image.new("RGB", (52, 40))),
+            }
+            preview = {
+                "items": [item, item],
+                "selection": selection,
+                "warnings": ["请核对选区"],
+            }
+
+            def click(dialog):
+                next(
+                    b for b in dialog.findChildren(QPushButton) if b.text() == title
+                ).click()
+                return dialog.result()
+
+            for title, side in [
+                ("重选旧版", "before"),
+                ("重选新版", "after"),
+                ("取消", None),
+                ("仍然继续对比", None),
+                ("确认并采集", None),
+            ]:
+                if title == "确认并采集":
+                    preview["warnings"] = []
+                with patch.object(SelectionPreview, "exec", click):
+                    worker.events.put(("preview", preview))
+                    window.receive()
+                if side:
+                    self.assertEqual(
+                        worker.requests.get_nowait(),
+                        ("preview", ("off", window.value_masks, side)),
+                    )
+                elif title == "取消":
+                    self.assertTrue(worker.requests.empty())
+                else:
+                    self.assertEqual(
+                        worker.requests.get_nowait(),
+                        ("capture", (window.destination, "off", window.value_masks)),
+                    )
+                app.processEvents()

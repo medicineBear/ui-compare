@@ -290,6 +290,24 @@ class DesktopTests(unittest.TestCase):
                     self.assertEqual(page.url, base(side))
                     page.get_by_role("button", name="查看订单详情").click()
                 self.assertEqual(desk.prepare(*keys, "auto")[0], "dialog")
+                with patch.object(
+                    workbench.dialog,
+                    "pick",
+                    side_effect=lambda page, title: page.locator(
+                        "dialog[open]"
+                    ).element_handle(),
+                ):
+                    desk.prepare(*keys, "manual")
+                    preview = desk.preview("off", {})
+                    self.assertFalse(preview["warnings"])
+                    self.assertEqual(
+                        [
+                            (item["frames"], item["regions"])
+                            for item in preview["items"]
+                        ],
+                        [(3, 2), (4, 2)],
+                    )
+                    self.assertFalse(desk.preview("off", {}, "before")["warnings"])
                 file, status, verdict, count = desk.capture()
                 self.assertTrue(file.is_file())
                 self.assertEqual((status, verdict, count), ("complete", "changed", 2))

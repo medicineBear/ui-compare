@@ -25,6 +25,7 @@ from .browser import (
 from .compare import compare
 from .core import SIDES, new_run, save_json
 from .discovery import discover
+from .preview import precheck
 from .progress import Cancelled, listening, update
 from .session import ready
 
@@ -145,6 +146,26 @@ class Desk:
         self.pending = (left, right, config)
         return config["scope"], extras + notices
 
+    def preview(self, ignore_time, value_masks, repick=None):
+        if not self.pending or not self.pending[2].get("_selection"):
+            raise StopRun("请重新点选两侧弹窗")
+        left, right, config = self.pending
+        pages = [self.selected(k) for k in (left, right)]
+        config = {**config, "ignoreTime": ignore_time, "valueMasks": value_masks}
+        note = ""
+        if repick is not None:
+            if repick not in SIDES:
+                raise StopRun("无效的重选方向")
+            try:
+                config = dialog.bind_manual(pages, config, repick)
+            except Cancelled:
+                # Esc 仅放弃本次重选。桌面工具的取消仍由 update 中断任务。
+                update()
+                note = "已取消重选，保留原选区。"
+        result = precheck(pages, config)
+        self.pending = (left, right, config)
+        return {**result, "note": note, "selection": config["_selection"]}
+
     def capture(self, destination=None, ignore_time="off", value_masks=None):
         if not self.pending:
             raise StopRun("请重新选择并确认页面")
@@ -222,6 +243,8 @@ class Desk:
         elif command == "prepare":
             scope, extras = self.prepare(*args)
             return scope, extras, self.pending[2].get("_selection", [])
+        elif command == "preview":
+            return self.preview(*args)
         elif command == "capture":
             return self.capture(*args)
         else:
@@ -268,6 +291,7 @@ class Worker(Thread):
                         with listening(self.progress):
                             result = self.desk.execute(pw, command, args)
                         self.events.put((command, result))
+                        del result
                     except dialog.DialogMismatch as exc:
                         try:
                             details = self.desk.execute(pw, "diagnose", args[:2])

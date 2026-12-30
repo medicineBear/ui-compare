@@ -71,9 +71,15 @@ def pick(page, title):
                 picker.dispose()
 
 
-def bind_manual(pages, config):
-    states, roots, details = {}, {}, []
-    for side, title, page in zip(SIDES, TITLES, pages):
+def bind_manual(pages, config, repick=None):
+    # 单侧重选只替换对应节点，取消时原绑定仍然可用。
+    states = dict(config.get("_states", {}))
+    roots = dict(config.get("_dialogs", {}))
+    details = list(config.get("_selection", ["", ""]))
+    for index, (side, title, page) in enumerate(zip(SIDES, TITLES, pages)):
+        if repick is not None and side != repick:
+            check(page, config, side)
+            continue
         root = pick(page, title)
         if root is None:
             raise StopRun(f"{title}未选中有效区域")
@@ -81,7 +87,10 @@ def bind_manual(pages, config):
         props = expected.get_properties()
         if "details" not in props:
             raise StopRun(f"{title}选区已不可见，请重新点选")
-        details.append(title + " · " + describe(props["details"].json_value()))
+        info = props["details"].json_value()
+        details[index] = (
+            f"{title} · {info['tag']} · {info['width']} × {info['height']} · {info['label'] or '未提供标题'}"
+        )
         states[side] = {"manual": root, "expected": expected}
         roots[side] = root
     result = {
