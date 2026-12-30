@@ -264,7 +264,7 @@ class BrowserContractTests(unittest.TestCase):
         )
         entry = snap["regions"]["grid"]
         self.assertEqual([t["x"] for t in entry["tiles"]], [0, 35])
-        self.assertEqual(entry["tiles"][0]["clip"], (0, 10, 40, 30))
+        self.assertEqual(entry["tiles"][0]["clip"], (0, 0, 40, 30))
         self.assertTrue(entry["issues"])
 
     def test_timed_out(self):
@@ -281,5 +281,5 @@ class BrowserContractTests(unittest.TestCase):
         result = compare(self.path)
         self.assertEqual(result["status"], "complete")
         self.assertEqual(result["regions"][1]["changed"], 800)
-        self.assertEqual(result["regions"][1]["boxes"], [[100, 510, 40, 20]])
+        self.assertEqual(result["regions"][1]["boxes"], [[140, 610, 40, 20]])
         self.assertGreater(result["regions"][0]["sides"]["before"]["excluded"], 0)

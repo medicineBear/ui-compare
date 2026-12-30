@@ -133,6 +133,16 @@ class DialogTests(unittest.TestCase):
             0,
         )
 
+        output = next(self.path.parent.glob("*/manifest.json"))
+        result = json.loads(output.read_text(encoding="utf-8"))
+        grid = next(row for row in result["regions"] if row["changed"])
+        for info in grid["sides"].values():
+            self.assertEqual(info["insets"], [108, 30, 0, 0])
+            self.assertEqual(info["size"], [644, 278])
+            self.assertEqual(info["fixedCoverage"]["corners"]["covered"], 3240)
+            self.assertEqual(info["fixedCoverage"]["coverage"], 1)
+        self.assertGreaterEqual(grid["boxes"][0][1], 30 + 6 * 31)
+
     def test_diagnostics_for_one_sided_popup(self):
         self.pages[0].evaluate.return_value = {
             "count": 1,

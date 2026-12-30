@@ -73,13 +73,16 @@
     regions.push(item);
     owners.set(e,item);
   }
-  // 只扣除占据整条边的大块吸附区，不把浮动小按钮视作冻结列。
+  // 表头和冻结列可能由多个独立的 sticky 单元格拼成。
+  // 同一边界、同一厚度的可见片段按区间求并集，重叠部分只算一次。
+  const bands = new Map();
   const parent = e => e.parentElement || e.getRootNode().host;
   for (const e of sticky) {
     const s=getComputedStyle(e);
     let owner=s.position==='fixed' ? root : parent(e);
     while (owner && !owners.has(owner)) owner=parent(owner);
     if (!owner || !owners.has(owner)) continue;
+    if (s.visibility==='hidden' || s.visibility==='collapse' || !e.getClientRects().length) continue;
     const item=owners.get(owner);
     const [w,h]=item.viewport, b=e.getBoundingClientRect();
     const outer=owner.getBoundingClientRect();
@@ -87,10 +90,31 @@
     const y=owner===root ? 0 : outer.top+owner.clientTop;
     const edges=[b.left-x,b.top-y,x+w-b.right,y+h-b.bottom];
     for (const [i,k] of ['left','top','right','bottom'].entries()) {
-      const along = i%2 ? b.width>=0.8*w : b.height>=0.8*h;
-      const depth = i%2 ? b.height : b.width;
-      if (s[k]!=='auto' && along && depth>0 && depth<(i%2?h:w)/2 && Math.abs(edges[i])<2)
-        item.insets[i]=Math.max(item.insets[i],Math.round(depth));
+      const offset=parseFloat(s[k]);
+      const depth=i%2 ? b.height : b.width;
+      const start=Math.round(edges[i]), end=Math.round(edges[i]+depth);
+      if (!Number.isFinite(offset) || Math.abs(edges[i]-offset)>=2 || start < -1 ||
+          depth<=0 || end<=0 || depth>=(i%2?h:w)/2 || end>=(i%2?h:w)) continue;
+      const lo=i%2 ? b.left-x : b.top-y;
+      const hi=i%2 ? b.right-x : b.bottom-y;
+      const length=i%2 ? w : h;
+      if (lo>=length || hi<=0) continue;
+      if (!bands.has(item)) bands.set(item,new Map());
+      const groups=bands.get(item), key=[i,start,end].join('/');
+      if (!groups.has(key)) groups.set(key,{i,start,end,length,spans:[]});
+      groups.get(key).spans.push([Math.max(0,lo),Math.min(length,hi)]);
+    }
+  }
+  for (const [item,groups] of bands) {
+    for (const {i,start,end,length,spans} of [...groups.values()].sort((a,b)=>a.start-b.start)) {
+      if (start>item.insets[i]+1) continue;
+      let covered=0, right=0;
+      for (const [lo,hi] of spans.sort((a,b)=>a[0]-b[0])) {
+        covered+=Math.max(0,hi-Math.max(lo,right));
+        right=Math.max(right,hi);
+      }
+      // 小按钮和零散悬浮控件不构成固定行列。
+      if (covered>=0.8*length) item.insets[i]=Math.max(item.insets[i],end);
     }
   }
   return {frames,regions};

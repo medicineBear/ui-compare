@@ -147,8 +147,16 @@ def main(argv=None):
                 result["status"] == "complete" and result["singleCounts"] == expected
             )
             east = next(p["key"] for p in score["correct"] if p["before"] == "east")
-            if clean and any(
-                r["key"] == east and r["changed"] for r in result["regions"]
+            table = next((r for r in result["regions"] if r["key"] == east), None)
+            if (
+                clean
+                and table
+                and table["changed"]
+                and all(
+                    info.get("insets") == [108, 30, 0, 0]
+                    and info["fixedCoverage"]["coverage"] == 1
+                    for info in table["sides"].values()
+                )
             ):
                 print(
                     "弹窗验收通过，已检出华东仓变化"
@@ -156,7 +164,7 @@ def main(argv=None):
                     else "预设待确认项符合预期，已检出华东仓变化"
                 )
                 return 0
-            print("采集存在额外异常或未检出华东仓变化，请核对报告")
+            print("请核对采集异常、华东仓固定行列覆盖率和第 7 行变化")
             return 2
         return (
             0

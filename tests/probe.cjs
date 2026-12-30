@@ -179,3 +179,20 @@ assert.equal(cancelled.status,'cancelled');
 cancelled.dispose();
 assert.equal(listeners.size,0);
 console.log('Dialog diagnosis and manual picker checks passed');
+
+// 多个 sticky 单元格覆盖同一条边，包括双层表头、左右冻结列与交叉角。
+const stickyGrid=add('section',root,400,200,800,500,{class:'stickyGrid'},{overflow:'auto',overflowX:'auto',overflowY:'auto'});
+function cellAt(x,y,w,h,style){
+  const cell=add('td',stickyGrid,w,h,w,h,{}, {position:'sticky',...style});
+  cell.getBoundingClientRect=()=>({left:x,top:y,width:w,height:h,right:x+w,bottom:y+h});
+}
+for (let y=0;y<200;y+=20) {
+  cellAt(0,y,60,20,{left:'0px'});
+  cellAt(60,y,40,20,{left:'60px'});
+  cellAt(350,y,50,20,{right:'0px'});
+}
+for (const y of [0,20]) for (let x=0;x<400;x+=100) cellAt(x,y,100,20,{top:y+'px'});
+for (let i=0;i<10;i++) cellAt(0,180,50,20,{bottom:'0px'});
+const stickyResult=probe().regions.find(r=>r.selector==='.stickyGrid');
+assert.deepEqual(Array.from(stickyResult.insets),[100,40,50,0]);
+console.log('Sticky row, column and intersecting cells passed');

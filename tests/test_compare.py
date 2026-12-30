@@ -164,3 +164,19 @@ class CompareTests(unittest.TestCase):
             save_json(self.path / side / "snapshot.json", snap)
         row = compare(self.path)["regions"][0]
         self.assertEqual((row["comparablePixels"], row["changed"]), (11, 2))
+
+    def test_legacy_body_only_is_not_full_coverage(self):
+        for side in SIDES:
+            snap = snapshot("legacy", side)
+            entry = region((644, 248), insets=[0, 30, 0, 0])
+            tile(self.path / side, entry, Image.new("RGB", (644, 248), "white"), 0, 0)
+            snap["regions"]["table"] = entry
+            snap["plannedRegions"] = ["table"]
+            save_json(self.path / side / "snapshot.json", snap)
+        result = compare(self.path)
+        self.assertEqual(result["status"], "partial")
+        info = result["regions"][0]["sides"]["before"]
+        self.assertAlmostEqual(info["coverage"], 248 / 278)
+        self.assertEqual(info["fixedCoverage"]["total"], 19320)
+        self.assertEqual(info["fixedCoverage"]["covered"], 0)
+        self.assertEqual(result["scrollCoverage"]["before"]["full"], 0)

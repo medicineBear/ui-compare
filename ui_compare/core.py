@@ -125,7 +125,7 @@ def mask_pixels(data):
     return solid
 
 
-def assemble(folder, entry):
+def assemble_pixels(folder, entry):
     """坐标相同的像素只计一次，冲突部分不参加比较。"""
     check_size(entry["size"])
     w, h = entry["size"]
@@ -153,4 +153,9 @@ def assemble(folder, entry):
     unstable &= ~masked
     valid = clear & ~unstable & ~masked
     rgb[~valid] = [210, 216, 224]
-    return rgb, valid, int(covered.sum()), int(unstable.sum())
+    return rgb, valid, covered, int(unstable.sum())
+
+
+def assemble(folder, entry):
+    rgb, valid, covered, conflicts = assemble_pixels(folder, entry)
+    return rgb, valid, int(covered.sum()), conflicts

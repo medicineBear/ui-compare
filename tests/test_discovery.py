@@ -155,7 +155,7 @@ class DiscoveryTests(unittest.TestCase):
         run_edge(self.folder, config, demo=True, headless=True)
         result = compare(self.folder)
         self.assertEqual(result["status"], "complete")
-        self.assertEqual(result["regions"][1]["boxes"], [[100, 510, 40, 20]])
+        self.assertEqual(result["regions"][1]["boxes"], [[140, 610, 40, 20]])
         rule = read_config(self.folder / "scene.auto.local.json")["regions"][0]["after"]
         self.assertEqual(rule["insets"], [40, 100, 0, 0])
         self.assertEqual(len(rule["frames"]), 2)

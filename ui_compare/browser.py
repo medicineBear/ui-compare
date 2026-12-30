@@ -440,7 +440,7 @@ def preserve(page, snap):
 
 
 def trim_repeated_edges(image, meta, insets):
-    """单侧证据保留整张表，固定边仅在对应的首块或末块保留一次。"""
+    """上下边只保留首末行，左右边只保留首末列，交叉角仅出现一次。"""
     left, top, right, bottom = insets
     x, y, w, h = meta["bounds"]
     sw, sh = meta["size"]
@@ -471,16 +471,18 @@ def scan(page, config, side, rule, snap, folder, guard, budget):
     if len(insets) != 4 or not all(type(i) is int and i >= 0 for i in insets):
         raise StopRun("固定边界参数无效")
 
-    keep_edges = "single" in rule and any(insets)
-
     def measure():
-        return rectangle(frame, loc, [0] * 4 if keep_edges else insets)
+        return rectangle(frame, loc, [0] * 4)
 
     initial = measure()
+    left, top, right, bottom = insets
+    if left + right >= initial["window"][0] or top + bottom >= initial["window"][1]:
+        raise StopRun("固定边界覆盖整个滚动视口，请核对固定区域宽高")
     entry = region(
         initial["size"],
         bounds=initial["bounds"],
         insets=insets,
+        fixedIncluded=True,
         unknown=rule.get("virtual", False),
     )
     if "single" in rule:
@@ -488,8 +490,13 @@ def scan(page, config, side, rule, snap, folder, guard, budget):
     snap["regions"][rule["key"]] = entry
     l, t, r, b = initial["clip"]
     visible = (r - l, b - t)
-    if keep_edges:
-        visible = (r - l - insets[0] - insets[2], b - t - insets[1] - insets[3])
+    if any(insets):
+        # 只按可见正文步进。若父级也裁掉了固定边，避免重复扣减。
+        x0, y0, w, h = initial["bounds"]
+        visible = (
+            min(r, x0 + w - right) - max(l, x0 + left),
+            min(b, y0 + h - bottom) - max(t, y0 + top),
+        )
         if min(visible) <= 0:
             raise StopRun("固定区遮住了全部可见内容")
     # 父级只露出一部分时按实际露出宽高步进，末块仍需遵守内层最大滚动值。
@@ -517,7 +524,7 @@ def scan(page, config, side, rule, snap, folder, guard, budget):
             break
         if image.size != tuple(initial["window"]) and "父级裁剪" not in entry["issues"]:
             entry["issues"].append("父级裁剪")
-        if keep_edges:
+        if any(insets):
             image = trim_repeated_edges(image, meta, insets)
         ox, oy = meta["offset"]
         if (

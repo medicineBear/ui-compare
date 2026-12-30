@@ -1,14 +1,13 @@
 """只读取快照，绝不访问浏览器。"""
 
 import json
-import math
 import shutil
 import time
 
 import numpy as np
 from PIL import Image, ImageDraw
 
-from .core import SIDES, assemble, save_json
+from .core import SIDES, assemble_pixels, save_json
 from .report import render
 
 try:
@@ -36,6 +35,49 @@ def changes(old, new, valid, threshold):
     return changed, [[x, y, right - x, bottom - y]]
 
 
+def fixed_coverage(entry, pixels):
+    """将完整画布划分为互斥的固定行、固定列、交叉角和正文，不按分块累加。"""
+    insets = entry.get("insets", [0] * 4)
+    if not any(insets):
+        return None
+    left, top, right, bottom = insets
+    # 旧版已配对快照只存正文。单侧快照原本就包含固定边。
+    included = entry.get("fixedIncluded", "single" in entry)
+    h, w = pixels.shape
+    cols, rows = left + right, top + bottom
+    if included:
+        h, w = h - rows, w - cols
+    if min(h, w) < 0 or min(insets) < 0:
+        raise ValueError("固定边界超出区域")
+
+    def part(total, captured):
+        return {
+            "total": total,
+            "covered": captured,
+            "coverage": None if not total or entry.get("unknown") else captured / total,
+        }
+
+    row_pixels = col_pixels = corner_pixels = 0
+    if included:
+        for ys in (slice(0, top), slice(top + h, None)):
+            row_pixels += int(pixels[ys, left : left + w].sum())
+            corner_pixels += int(pixels[ys, :left].sum()) + int(
+                pixels[ys, left + w :].sum()
+            )
+        col_pixels = int(pixels[top : top + h, :left].sum()) + int(
+            pixels[top : top + h, left + w :].sum()
+        )
+    return {
+        "included": included,
+        **part(
+            rows * w + cols * h + rows * cols, row_pixels + col_pixels + corner_pixels
+        ),
+        "rows": part(rows * w, row_pixels),
+        "columns": part(cols * h, col_pixels),
+        "corners": part(rows * cols, corner_pixels),
+    }
+
+
 def compare_region(path, index, key, entries, threshold):
     row = {
         "key": key,
@@ -58,19 +100,30 @@ def compare_region(path, index, key, entries, threshold):
             if "single" not in row:
                 row["issues"].append(f"{side} 未匹配或未采集")
             continue
-        rgb, valid, covered, conflicts = assemble(path / side, entry)
-        area = math.prod(entry["size"])
+        rgb, valid, pixels, conflicts = assemble_pixels(path / side, entry)
+        covered = int(pixels.sum())
+        fixed = fixed_coverage(entry, pixels)
+        area = pixels.size
+        del pixels
+        if fixed and not fixed["included"]:
+            area += fixed["total"]
+            row["issues"].append(f"{side} 旧快照未包含固定区域，请重新采集")
         unknown = entry.get("unknown", False)
         info = {
             "size": entry["size"],
             "bounds": entry.get("bounds"),
             "tiles": len(entry["tiles"]),
+            "totalPixels": area,
+            "coveredPixels": covered,
             "coverage": None if unknown else covered / area,
             "comparable": None,
             "excluded": covered - int(valid.sum()),
             "conflicts": conflicts,
             "image": f"diff/{index}-{side}.png",
         }
+        if fixed:
+            info["fixedCoverage"] = fixed
+            info["insets"] = entry["insets"]
         row["sides"][side] = info
         Image.fromarray(rgb).save(path / info["image"])
         arrays[side] = (rgb, valid)
@@ -87,7 +140,7 @@ def compare_region(path, index, key, entries, threshold):
     comparable = int(common.sum())
     for side, info in row["sides"].items():
         if info["coverage"] is not None:
-            info["comparable"] = comparable / math.prod(info["size"])
+            info["comparable"] = comparable / info["totalPixels"]
     row["layout"] = any(
         entries["before"].get(k) != entries["after"].get(k)
         for k in ("size", "bounds", "insets")

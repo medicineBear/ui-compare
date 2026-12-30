@@ -14,7 +14,30 @@ summary{cursor:pointer}code{overflow-wrap:anywhere}a{color:inherit}ul{margin-top
 
 
 def pct(value):
-    return "未知" if value is None else f"{value:.2%}"
+    if value is None:
+        return "未知"
+    if value < 1 and f"{value:.2%}" == "100.00%":
+        return "不足 100%"
+    return f"{value:.2%}"
+
+
+def fixed_summary(info):
+    fixed = info.get("fixedCoverage")
+    if not fixed:
+        return ""
+    text = "　".join(
+        f"{title} {pct(fixed[key]['coverage'])}"
+        for key, title in (
+            ("rows", "固定行"),
+            ("columns", "固定列"),
+            ("corners", "交叉区"),
+        )
+        if fixed[key]["total"]
+    )
+    return (
+        f"<p>固定区覆盖 {pct(fixed['coverage'])}（{fixed['covered']:,} / {fixed['total']:,} px）"
+        f"<br>{text}</p>"
+    )
 
 
 def render(path, result):
@@ -53,6 +76,14 @@ def render(path, result):
             "<p>滚动截图完整数 / 计划数　"
             + "　".join(progress)
             + "（不含初始视口和跳过项）</p>"
+        )
+    if any(
+        "fixedCoverage" in side
+        for row in result.get("regions", [])
+        for side in row["sides"].values()
+    ):
+        html.append(
+            "<small>覆盖率按完整滚动区域计算。固定行和固定列均不含交叉区，交叉区只计一次。灰色遮挡计入截图覆盖，不计入可比面积。</small>"
         )
     mode = result.get("ignoreTime", "off")
     if mode != "off":
@@ -105,6 +136,7 @@ def render(path, result):
                 f"<section><h2>{category}　{side} {escape(single['id'])}</h2>"
                 f"<p>{w} × {h}　{info['tiles']} 块　覆盖 {pct(info['coverage'])}　排除 {info['excluded']:,} px</p>"
             )
+            html.append(fixed_summary(info))
             for reason in row["issues"]:
                 html.append(f'<p class="warn">{escape(reason)}</p>')
             html.append(
@@ -129,6 +161,7 @@ def render(path, result):
                         f"<p>{w} × {h}　{info['tiles']} 块<br>覆盖 {pct(info['coverage'])}"
                         f"　可比 {pct(info['comparable'])}　排除 {info['excluded']:,} px</p>"
                     )
+                    html.append(fixed_summary(info))
                 else:
                     html.append(
                         f"<p>共同可比 {row['comparablePixels']:,} px<br>{len(row['boxes'])} 个差异框</p>"

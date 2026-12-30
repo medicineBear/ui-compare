@@ -52,7 +52,7 @@ def browser_fixture(context):
         css = """<style>*{box-sizing:border-box}body{margin:0;font:16px Arial}
         iframe{display:block;border:0;width:900px;height:680px}
         #grid, .grid{overflow:scroll;width:840px;height:620px;scrollbar-width:none}
-        header{position:sticky;top:0;height:100px;background:#15435d;color:white;z-index:2}
+        header{position:sticky;top:0;width:2440px;height:100px;background:#15435d;color:white;z-index:2}
         main{width:2440px;height:1800px;background:repeating-linear-gradient(white 0 49px,#aaa 49px 50px)}
         aside{position:sticky;left:0;width:40px;height:1800px;background:#567}
         section{width:2400px;height:1800px;position:relative;float:right}

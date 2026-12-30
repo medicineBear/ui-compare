@@ -16,7 +16,7 @@ from ui_compare.compare import compare, replay
 from ui_compare.core import SIDES, new_run
 
 
-def grid_page(url):
+def grid_page(url, changes=()):
     page = mock_page(url)
     loc = page.main_frame.locator.return_value
     loc.count.return_value = 1
@@ -51,6 +51,8 @@ def grid_page(url):
         xx += np.where((xx >= 4) & (xx < 38), pos[0], np.where(xx >= 38, 30, 0))
         yy += np.where((yy >= 6) & (yy < 28), pos[1], np.where(yy >= 28, 20, 0))
         data = np.stack((xx, yy, xx + yy), axis=-1).astype(np.uint8)
+        for x, y in changes:
+            data[(xx == x) & (yy == y)] = 255
         buf = io.BytesIO()
         Image.fromarray(data).save(buf, "PNG")
         return buf.getvalue()
@@ -259,3 +261,63 @@ class SingleTests(unittest.TestCase):
         first = render(1, 200)
         self.assertEqual(first, render(2, 200))
         self.assertNotEqual(first, render(2, 201))
+
+    def paired_grid(self):
+        self.config["pending"] = []
+        self.config["regions"] = [
+            {"key": "grid", "selector": ".grid", "insets": [4, 6, 2, 2]}
+        ]
+
+    def test_paired_edges_and_corner_deduplication(self):
+        self.paired_grid()
+        # 四个交叉角、固定行最右端、固定列最下端以及正文。
+        changes = [(0, 0), (69, 0), (0, 49), (69, 49), (67, 3), (2, 47), (36, 26)]
+        self.pages[1] = grid_page(self.config["after"], changes)
+        browser.collect(self.pages, self.config, self.path)
+        result = compare(self.path)
+        row = result["regions"][1]
+        self.assertEqual(result["status"], "complete")
+        self.assertEqual(row["changed"], len(changes))
+        self.assertEqual(row["comparablePixels"], 3500)
+        self.assertEqual(row["boxes"], sorted([[x, y, 1, 1] for x, y in changes]))
+        for side in SIDES:
+            info = row["sides"][side]
+            self.assertEqual(info["size"], [70, 50])
+            self.assertEqual(
+                (info["coveredPixels"], info["totalPixels"], info["conflicts"]),
+                (3500, 3500, 0),
+            )
+            fixed = info["fixedCoverage"]
+            self.assertEqual(fixed["covered"], 812)
+            for part, area in [("rows", 512), ("columns", 252), ("corners", 48)]:
+                self.assertEqual(
+                    fixed[part], {"covered": area, "total": area, "coverage": 1}
+                )
+            yy, xx = np.indices((50, 70))
+            expected = np.stack((xx, yy, xx + yy), axis=-1)
+            if side == "after":
+                for x, y in changes:
+                    expected[y, x] = 255
+            with Image.open(self.path / info["image"]) as im:
+                np.testing.assert_array_equal(np.asarray(im), expected)
+        html = (self.path / "report.html").read_text(encoding="utf-8")
+        self.assertIn("交叉区 100.00%", html)
+        output = new_run(self.path.parent)
+        replay(self.path, output)
+        self.assertEqual(compare(output)["regions"][1], row)
+
+    def test_fixed_partial_and_missing_header(self):
+        self.paired_grid()
+        self.config["maxTiles"] = 1
+        browser.collect(self.pages, self.config, self.path)
+        result = compare(self.path)
+        self.assertEqual(result["status"], "partial")
+        for side in SIDES:
+            self.assertEqual(result["scrollCoverage"][side], {"planned": 1, "full": 0})
+            info = result["regions"][1]["sides"][side]
+            self.assertAlmostEqual(info["coverage"], 38 * 28 / 3500)
+            fixed = info["fixedCoverage"]
+            self.assertAlmostEqual(fixed["coverage"], 316 / 812)
+            self.assertEqual(fixed["corners"]["covered"], 24)
+            self.assertEqual(fixed["rows"]["covered"], 204)
+            self.assertEqual(fixed["columns"]["covered"], 88)

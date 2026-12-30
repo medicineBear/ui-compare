@@ -65,7 +65,9 @@ table{width:644px;table-layout:fixed;border-collapse:separate;border-spacing:0;f
 th,td{height:31px;white-space:nowrap;text-align:left;padding:0 10px;border-bottom:1px solid #edf1f5}
 th{height:30px;background:#f2f6fa;color:#516c7f;font-weight:500}
 td:first-child{font-variant-numeric:tabular-nums;color:#155a8a}
-thead{position:sticky;top:0;z-index:1}
+thead{position:sticky;top:0;z-index:2}
+[data-freeze] :is(th,td):first-child{position:sticky;left:0;width:108px;z-index:1}
+[data-freeze] td:first-child{background:white}
 em{display:inline-block;color:#04775b;background:#dff6ec;padding:2px 6px;font:11px sans-serif;border-radius:4px}
 em[title]{color:#996111;background:#fff1cf}
 [data-log]{overflow-y:auto;overflow-x:clip;height:176px;padding:0 12px;scrollbar-width:thin}
@@ -99,7 +101,9 @@ def table(key, side):
         title = "人工复核"
     ref = "dynamic-" + uuid4().hex
     attrs = 'aria-label="订单明细"'
-    if key in ("paid", "returns"):
+    if key == "east":
+        attrs += " data-freeze"
+    elif key in ("paid", "returns"):
         attrs = f'aria-labelledby="{ref}"'
     elif key == "invoice":
         attrs = 'data-component-code="billing"'
