@@ -25,6 +25,16 @@ uv run python -m ui_compare browser-demo --headless
 
 `browser-demo` 用 Playwright 路由提供保留域名下的测试页面，不访问实际业务系统。要执行带断言的真实 Edge 测试，设置环境变量 `UI_COMPARE_EDGE=1` 后运行 `uv run python -m unittest tests.test_browser.BrowserContractTests.test_real_edge -v`。默认测试跳过真实 Edge 测试。设置上述变量后运行完整测试集可同时检查手动和自动两条路径。若已安装 Node.js，可额外执行 `node tests/probe.cjs` 验证浏览器探测脚本。
 
+## 不接入真实业务的登录演示
+
+```shell
+uv run python -m ui_compare complex-demo --login
+```
+
+使用本机 Edge 的两个临时上下文，测试页面由 Playwright 本地拦截提供。无需真实 URL、账号、密码或手动确认。旧版模拟登录后进入首页，工具复用该会话回到订单页。新版登录后直接返回订单页，工具应保留当前状态。仅本演示自动点击内置的模拟登录按钮，真实业务仍由操作者登录和确认。
+
+检查任务目录中的 `login.json`。预期 passed 为 true，旧版步骤是 login → home → orders，新版是 login → orders。随后继续验证复杂页面配对和截图。只验证登录和配对时加 `--match-only`。若当前机器无法启动 Edge，可用 `uv run --locked --offline python -m unittest tests.test_login_demo tests.test_session -v` 运行模拟测试，前提是项目依赖已安装。该演示不验证实际公司单点登录或网络策略。
+
 ## 复杂订单工作台验收
 
 直接在仓库根目录执行，无需配置业务地址或手写区域。测试用 Playwright 路由提供两套 .test 域名的合成页面，拦截其他请求。全程不连接实际订单系统。

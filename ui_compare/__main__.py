@@ -28,6 +28,9 @@ def parser():
     )
     complex_cmd = sub.add_parser("complex-demo", help="订单工作台配对验收")
     complex_cmd.add_argument("--headless", action="store_true")
+    complex_cmd.add_argument(
+        "--login", action="store_true", help="先验证本地模拟登录及目标页恢复"
+    )
     mode = complex_cmd.add_mutually_exclusive_group()
     mode.add_argument(
         "--preview", action="store_true", help="只输出可离线查看的双版本页面"
@@ -90,6 +93,8 @@ def main(argv=None):
             from .orders import base, pages
             from .orders import config as orders_config
 
+            if args.preview and args.login:
+                raise StopRun("模拟登录需要启动 Edge，请去掉 --preview")
             if args.preview:
                 for side in SIDES:
                     page = path / f"{side}.html"
@@ -103,6 +108,7 @@ def main(argv=None):
                 orders_config(),
                 demo=True,
                 complex_demo=True,
+                login_demo=args.login,
                 discover_only=args.match_only,
                 headless=args.headless,
             )

@@ -519,10 +519,19 @@ def run_edge(
     headless=False,
     discover_only=False,
     complex_demo=False,
+    login_demo=False,
     auto=False,
 ):
     from playwright.sync_api import sync_playwright
 
+    history = {}
+    if login_demo:
+        from . import login_demo as simulation
+
+        if not (
+            demo and complex_demo and cdp_port is None and config == simulation.config()
+        ):
+            raise StopRun("模拟登录仅限内置订单测试")
     with sync_playwright() as pw:
         owned = []
         try:
@@ -546,7 +555,9 @@ def run_edge(
                         service_workers="block" if demo else "allow",
                     )
                     owned.append(ctx)
-                    if complex_demo:
+                    if login_demo:
+                        history[side] = simulation.fixture(ctx, side)
+                    elif complex_demo:
                         from .orders import fixture
 
                         fixture(ctx)
@@ -561,7 +572,9 @@ def run_edge(
                     pages.append(page)
             for p in pages:
                 p.set_default_timeout(5000)
-            if not demo:
+            if login_demo:
+                simulation.simulate(pages, owned, history, path)
+            elif not demo:
                 from .session import prepare
 
                 prepare(pages, owned, config, discover_only=discover_only)

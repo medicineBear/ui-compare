@@ -65,12 +65,13 @@ def pick(context, original, target, label):
     return None
 
 
-def prepare(pages, contexts, config, *, discover_only=False):
+def prepare(pages, contexts, config, *, discover_only=False, ask=None):
     """同一上下文重开目标，避免丢失登录会话。CDP 外部页只校验，不导航。"""
+    ask = ask or input
     names = ("旧版", "新版")
     urls = (config["before"], config["after"])
     prompt = "请在两个 Edge 窗口完成人工登录。登录后按回车，未回到业务页的一侧将重新打开配置地址（q 取消）："
-    if contexts and input(prompt).strip().lower() == "q":
+    if contexts and ask(prompt).strip().lower() == "q":
         raise KeyboardInterrupt
     while True:
         pending = []
@@ -98,11 +99,11 @@ def prepare(pages, contexts, config, *, discover_only=False):
                 "、".join(pending)
                 + "未到达配置地址或仍显示密码框。请完成登录或检查目标地址。"
             )
-            if input("按回车重试，输入 q 取消：").strip().lower() == "q":
+            if ask("按回车重试，输入 q 取消：").strip().lower() == "q":
                 raise KeyboardInterrupt
             continue
         action = "发现区域（不截图）" if discover_only else "采集"
-        answer = input(
+        answer = ask(
             f"请核对两页均为正确业务画面、记录和权限一致，确认脱敏与只读操作。输入 YES {action}，回车重新检查，q 取消："
         ).strip()
         if answer.lower() == "q":
