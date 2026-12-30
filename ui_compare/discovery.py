@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import Error as BrowserError
 
-from .browser import StopRun, origin, preflight
+from .browser import StopRun, allowed_sources, frame_source, preflight, site_name
 from .core import SIDES, save_json
 from .progress import update
 
@@ -24,24 +24,21 @@ def inspect_page(page, allowed, root=None):
         visited.add(frame)
         node = {"frames": chain, "visible": visible, "status": "ok"}
         frames.append(node)
-        if frame.url not in ("about:blank", "about:srcdoc"):
-            try:
-                approved = origin(frame.url) in allowed
-            except StopRun, ValueError:
-                approved = False
-            if not approved:
-                node["status"] = "blocked"
-                url = urlsplit(frame.url)
-                if (
-                    url.scheme in ("http", "https")
-                    and not url.username
-                    and not url.password
-                ):
-                    node["origin"] = f"{url.scheme}://{url.netloc}"
-                issues.append(
-                    f"框架 {len(frames) - 1} 未获准，未读取内容，请核对 discovery.json 中的来源"
-                )
-                return
+        try:
+            source = frame_source(frame)
+        except StopRun as exc:
+            node["status"] = "blocked"
+            issues.append(f"框架 {len(frames) - 1} 未读取，{exc}")
+            return
+        if source is not None and source not in allowed:
+            node["status"] = "blocked"
+            node["origin"] = (
+                site_name(source) if source[0] in ("http", "https") else source[0]
+            )
+            issues.append(
+                f"框架 {len(frames) - 1} 未获准，未读取内容，请核对 discovery.json 中的来源"
+            )
+            return
         try:
             data = (root if not chain and root is not None else frame).evaluate(PROBE)
         except BrowserError:
@@ -189,7 +186,6 @@ def match(old, new):
 def discover(pages, config, folder):
     from .dialog import check as check_dialog
 
-    allowed = {origin(u) for u in config.get("allow", [])}
     inventory = {}
     candidates = []
     problems = []
@@ -205,7 +201,7 @@ def discover(pages, config, folder):
         page.bring_to_front()
         check_dialog(page, config, side)
         frames, items, issues = inspect_page(
-            page, allowed | {origin(config[side])}, config.get("_dialogs", {}).get(side)
+            page, allowed_sources(config, side), config.get("_dialogs", {}).get(side)
         )
         candidates.append(items)
         problems.extend(f"{side} {reason}" for reason in issues)

@@ -6,13 +6,22 @@ import time
 from pathlib import Path
 from queue import Empty, SimpleQueue
 from threading import Event, Thread
-from urllib.parse import urlsplit
 
 from playwright.sync_api import Error as BrowserError
 from playwright.sync_api import sync_playwright
 
 from . import dialog
-from .browser import DisplayMismatch, StopRun, collect, origin, validate_frames
+from .browser import (
+    DisplayMismatch,
+    StopRun,
+    allowed_sources,
+    collect,
+    frame_label,
+    frame_source,
+    origin,
+    site_name,
+    validate_frames,
+)
 from .compare import compare
 from .core import SIDES, new_run, save_json
 from .discovery import discover
@@ -26,21 +35,25 @@ def data_dir():
     return Path.home() / ".ui-compare"
 
 
-def site(url):
-    origin(url)
-    parsed = urlsplit(url)
-    return f"{parsed.scheme}://{parsed.netloc}"
-
-
 def sources(pages):
-    extra = set()
-    for page in pages:
-        for frame in page.frames:
-            if frame.url not in ("about:blank", "about:srcdoc") and origin(
-                frame.url
-            ) != origin(page.url):
-                extra.add(site(frame.url))
-    return sorted(extra)
+    extra, inline, notices = set(), set(), []
+    for side, page in zip(SIDES, pages):
+        main = origin(page.url)
+        for index, frame in enumerate(page.frames):
+            try:
+                source = frame_source(frame)
+            except StopRun as exc:
+                raise StopRun(f"{frame_label(side, index)}，{exc}") from None
+            if source is None or source == main:
+                continue
+            if source[0] in ("data", "blob:null"):
+                inline.add(source)
+                notices.append(
+                    f"{frame_label(side, index)}（{source[0]} 内联文档，仅本次）"
+                )
+            else:
+                extra.add(site_name(source))
+    return sorted(extra), inline, notices
 
 
 class Desk:
@@ -80,7 +93,7 @@ class Desk:
         for page in list(self.context.pages):
             url = page.url
             try:
-                host = site(url)
+                host = site_name(origin(url))
             except StopRun, ValueError:
                 continue
             try:
@@ -112,17 +125,18 @@ class Desk:
         if left == right:
             raise StopRun("请选择两个不同的标签页")
         pages = [self.selected(k) for k in (left, right)]
-        extras = sources(pages)
+        extras, inline, notices = sources(pages)
         config = {
             "scenario": "桌面页面对比",
             "scope": scope,
             "allow": extras,
+            "_inline": inline,
             "_confirmed": True,
             **{s: p.url for s, p in zip(SIDES, pages)},
         }
         config = dialog.bind(pages, config)
         self.pending = (left, right, config)
-        return config["scope"], extras
+        return config["scope"], extras + notices
 
     def capture(self, destination=None, ignore_time="off"):
         if not self.pending:
@@ -134,7 +148,7 @@ class Desk:
         update("检查页面和框架", 2)
         pages = [self.selected(k) for k in (left, right)]
         for side, page in zip(SIDES, pages):
-            validate_frames(page, {origin(u) for u in [config[side], *config["allow"]]})
+            validate_frames(page, allowed_sources(config, side), side)
         for side, page in zip(SIDES, pages):
             if not ready(page, config[side]):
                 raise StopRun("请完成登录并确认页面没有可见的密码框")

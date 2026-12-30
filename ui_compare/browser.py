@@ -100,11 +100,72 @@ class MaskFailure(StopRun):
 
 
 def origin(url):
-    u = urlsplit(url)
-    if u.scheme not in ("http", "https") or not u.hostname or u.username or u.password:
-        raise StopRun("只接受不含账号密码的 HTTP(S) 地址")
-    port = u.port or (443 if u.scheme == "https" else 80)
-    return u.scheme, u.hostname, port
+    try:
+        u = urlsplit(url)
+        if u.username is not None or u.password is not None:
+            raise StopRun("地址含账号或密码，请改用不带凭据的地址并在浏览器内登录")
+        if u.scheme not in ("http", "https") or not u.hostname:
+            raise StopRun("业务页面和授权来源必须使用 HTTP(S) 地址")
+        port = u.port if u.port is not None else (443 if u.scheme == "https" else 80)
+        return u.scheme, u.hostname, port
+    except ValueError:
+        raise StopRun("地址的主机名或端口无效，请检查页面地址") from None
+
+
+def site_name(source):
+    scheme, host, port = source
+    if ":" in host:
+        host = f"[{host}]"
+    suffix = "" if port == (443 if scheme == "https" else 80) else f":{port}"
+    return f"{scheme}://{host}{suffix}"
+
+
+def frame_source(frame):
+    """HTTP 框架按来源授权。无独立来源的内联文档只绑定本次确认的对象和地址。"""
+    url = frame.url
+    if not url:
+        raise StopRun("地址尚未就绪，请等待页面加载完成后刷新标签页")
+    if url.startswith("data:"):
+        return ("data", frame, url)
+    if url.startswith("blob:null/"):
+        return ("blob:null", frame, url)
+    if url.startswith("blob:"):
+        if not url[5:].lower().startswith(("http:", "https:")):
+            raise StopRun("无法确认 blob 框架的网页来源，请检查嵌入页面")
+        return origin(url[5:])
+    if url.startswith("about:") and url.split("#", 1)[0].split("?", 1)[0] in (
+        "about:blank",
+        "about:srcdoc",
+    ):
+        return None
+    if not url.lower().startswith(("http:", "https:")):
+        scheme = url.partition(":")[0].lower()
+        if scheme not in (
+            "chrome-error",
+            "chrome-extension",
+            "edge",
+            "file",
+            "about",
+            "javascript",
+            "chrome",
+            "edge-error",
+        ):
+            scheme = "未知协议"
+        raise StopRun(f"不支持 {scheme} 类型的嵌入页，请检查该框架是否加载成功")
+    return origin(url)
+
+
+def frame_label(side, index):
+    title = {"before": "旧版", "after": "新版"}.get(side, "")
+    return f"{title}第 {index} 个 iframe" if index else title + "主页面"
+
+
+def allowed_sources(config, side):
+    return {
+        origin(config[side]),
+        *(origin(u) for u in config.get("allow", [])),
+        *config.get("_inline", ()),
+    }
 
 
 def spec(rule, side):
@@ -201,13 +262,16 @@ def preflight(pages, config):
     raise DisplayMismatch(display_difference(old, new))
 
 
-def validate_frames(page, allowed):
-    for f in page.frames:
-        if (
-            f.url not in ("about:blank", "about:srcdoc")
-            and origin(f.url) not in allowed
-        ):
-            raise StopRun("存在未获准采集的框架，已停止截图")
+def validate_frames(page, allowed, side=None):
+    for index, frame in enumerate(page.frames):
+        try:
+            source = frame_source(frame)
+        except StopRun as exc:
+            raise StopRun(f"{frame_label(side, index)}，{exc}") from None
+        if source is not None and source not in allowed:
+            raise StopRun(
+                f"{frame_label(side, index)} 未获准采集，请核对来源并重新确认"
+            )
 
 
 def masks(page, config, side):
@@ -467,7 +531,7 @@ def scan(page, config, side, rule, snap, folder, guard, budget):
 def collect(pages, config, path):
     nav = []
     bound = [(p.url, tuple(p.frames)) for p in pages]
-    allowed = {origin(u) for u in config.get("allow", [])}
+    allowed = {side: allowed_sources(config, side) for side in SIDES}
     deadline = time.monotonic() + min(600, config.get("timeout", 600))
     budget = [1000]
     snaps = {s: snapshot(config["scenario"], s) for s in SIDES}
@@ -515,7 +579,7 @@ def collect(pages, config, path):
         for p, (url, frames), s in zip(pages, bound, SIDES):
             if nav or p.is_closed() or p.url != url or tuple(p.frames) != frames:
                 raise StopRun("绑定页面或框架已变化，请重新确认页面")
-            validate_frames(p, allowed | {origin(config[s])})
+            validate_frames(p, allowed[s], s)
             check(p, config, s)
 
     for page in pages:

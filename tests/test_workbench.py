@@ -58,6 +58,89 @@ class DesktopTests(unittest.TestCase):
             self.desk.capture()
         self.assertFalse((self.root / "Reports").exists())
 
+    def test_blob_sources_and_inherited_documents(self):
+        self.pages[0].frames.extend(
+            Mock(url=url)
+            for url in (
+                "about:blank#ready",
+                "about:srcdoc?x=secret",
+                "blob:https://orders.test/private",
+                "blob:https://child.test:9443/secret",
+                "https://child.test:9443/doc?ticket=secret",
+                "blob:https://[::1]:8042/secret",
+            )
+        )
+        _, extras = self.desk.prepare(*self.keys, "auto")
+        self.assertEqual(extras, ["https://[::1]:8042", "https://child.test:9443"])
+        cfg = self.desk.pending[2]
+        browser.validate_frames(self.pages[0], browser.allowed_sources(cfg, "before"))
+        self.pages[0].frames[-1].url = "blob:https://elsewhere.test/private"
+        with self.assertRaisesRegex(browser.StopRun, "旧版第 6 个 iframe 未获准"):
+            self.desk.capture()
+
+    def test_inline_consent_and_export(self):
+        from tests.test_discovery import nested
+        from ui_compare.discovery import discover
+
+        pages = [nested("https://orders.test/", ".grid") for _ in range(2)]
+        self.desk.context.pages = pages
+        for page, url in zip(pages, ("data:text/html,secret", "blob:null/secret")):
+            popup(page, None)
+            page.title.return_value = "演示"
+            page.frames[-1].url = url
+            for f in page.frames:
+                f.locator.side_effect = lambda css, f=f: (
+                    Mock(count=Mock(return_value=0))
+                    if "password" in css
+                    else f.locator.return_value
+                )
+        keys = [key for key, _ in self.desk.refresh()]
+        _, extra = self.desk.prepare(*keys, "auto")
+        self.assertIn("data", extra[0])
+        self.assertIn("blob:null", extra[1])
+        self.assertNotIn("secret", str(extra))
+        cfg = self.desk.pending[2]
+        out = new_run(self.root)
+        result = discover(pages, cfg, out)
+        self.assertEqual(result["discoveryIssues"], [])
+        for file in out.glob("*.json"):
+            self.assertNotIn("secret", file.read_text(encoding="utf-8"))
+        pages[0].frames[-1].url = "data:text/html,different"
+        with self.assertRaisesRegex(browser.StopRun, "未获准"):
+            self.desk.capture()
+
+    def test_inline_consent_does_not_transfer(self):
+        frame = Mock(url="blob:null/private")
+        self.pages[1].frames.append(frame)
+        self.desk.prepare(*self.keys, "auto")
+        self.pages[1].frames[-1] = Mock(url=frame.url)
+        with self.assertRaisesRegex(browser.StopRun, "新版第 1 个 iframe 未获准"):
+            self.desk.capture()
+
+    def test_frame_error_has_location_without_secrets(self):
+        for url, reason in (
+            ("https://alice:secret@host.test/", "账号或密码"),
+            ("blob:https://alice:secret@host.test/id", "账号或密码"),
+            ("https://host.test:secret/page", "端口"),
+            ("chrome-error://chromewebdata/secret", "chrome-error"),
+            ("file:///secret", "file"),
+            ("", "尚未就绪"),
+        ):
+            self.pages[0].frames[1:] = [Mock(url=url)]
+            with self.subTest(url=url), self.assertRaises(browser.StopRun) as caught:
+                self.desk.prepare(*self.keys, "auto")
+            self.assertIn("旧版第 1 个 iframe", str(caught.exception))
+            self.assertIn(reason, str(caught.exception))
+            self.assertNotIn("secret", str(caught.exception))
+            self.assertNotIn("alice", str(caught.exception))
+        for url in (
+            "data:text/html,secret",
+            "file:///secret",
+            "https://alice:secret@host.test",
+        ):
+            with self.assertRaises(browser.StopRun):
+                browser.origin(url)
+
     def test_demo_only_routes_new_tabs(self):
         ctx = self.desk.context
         demos = [mock_page(base(s)) for s in ("before", "after")]
