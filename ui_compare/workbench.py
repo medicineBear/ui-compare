@@ -81,7 +81,7 @@ class Desk:
             url = page.url
             try:
                 host = site(url)
-            except (StopRun, ValueError):
+            except StopRun, ValueError:
                 continue
             try:
                 title = " ".join(page.title().split())[:80]
@@ -124,10 +124,11 @@ class Desk:
         self.pending = (left, right, config)
         return config["scope"], extras
 
-    def capture(self, destination=None):
+    def capture(self, destination=None, ignore_time="off"):
         if not self.pending:
             raise StopRun("请重新选择并确认页面")
         left, right, config = self.pending
+        config["ignoreTime"] = ignore_time
         self.pending = None
         start = time.monotonic()
         update("检查页面和框架", 2)
@@ -167,7 +168,9 @@ class Desk:
         result = compare(output, started=start)
         return (
             output / "report.html",
-            result["status"],
+            result["status"]
+            if result["status"] == "partial"
+            else result["comparisonStatus"],
             result["verdict"],
             len(config["regions"]),
         )

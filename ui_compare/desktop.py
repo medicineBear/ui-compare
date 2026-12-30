@@ -93,7 +93,7 @@ class Window(QMainWindow):
         self.failed = False
         self.connected = False
         self.report = None
-        self.setWindowTitle("UI Compare  ·  0.3")
+        self.setWindowTitle("UI Compare  ·  0.3.1")
         self.resize(800, 706)
         self.setMinimumWidth(660)
         canvas = QWidget()
@@ -155,6 +155,18 @@ class Window(QMainWindow):
         ]:
             self.scope.addItem(title, key)
         settings.addWidget(self.scope, 1)
+        settings.addWidget(label("时间"))
+        self.time_mode = QComboBox()
+        for title, mode in (
+            ("正常对比", "off"),
+            ("只忽略秒数", "seconds"),
+            ("忽略时分秒", "time"),
+        ):
+            self.time_mode.addItem(title, mode)
+        self.time_mode.setToolTip(
+            "识别如 09:12:34 的文本。只忽略秒数保留 09:12，忽略时分秒保留日期。"
+        )
+        settings.addWidget(self.time_mode)
         self.switch = button("互换", self.swap)
         settings.addWidget(self.switch)
         self.preferences = QSettings(
@@ -217,6 +229,7 @@ class Window(QMainWindow):
             self.demo,
             self.refresh,
             self.scope,
+            self.time_mode,
             self.table,
             self.browse,
             self.reset,
@@ -353,14 +366,14 @@ class Window(QMainWindow):
         msg.setTextFormat(Qt.TextFormat.PlainText)
         msg.setText("即将对比" + ("当前弹窗" if scope == "dialog" else "主页面"))
         msg.setInformativeText(
-            f"旧版  {names[0]}\n新版  {names[1]}\n\n保存到  {self.destination}\n\n需额外授权的框架来源\n{details}\n\n请确认记录一致、有权采集以上来源。工具会自动滚动并尝试恢复位置。输入控件会遮盖，其他业务文字可能保存在本机报告中。"
+            f"旧版  {names[0]}\n新版  {names[1]}\n\n时间  {self.time_mode.currentText()}\n保存到  {self.destination}\n\n需额外授权的框架来源\n{details}\n\n请确认记录一致、有权采集以上来源。工具会自动滚动并尝试恢复位置。输入控件会遮盖，其他业务文字可能保存在本机报告中。"
         )
         yes = msg.addButton("确认并采集", QMessageBox.ButtonRole.AcceptRole)
         no = msg.addButton("返回", QMessageBox.ButtonRole.RejectRole)
         msg.setDefaultButton(no)
         msg.exec()
         if msg.clickedButton() == yes:
-            self.send("capture", self.destination)
+            self.send("capture", self.destination, self.time_mode.currentData())
         else:
             self.status.setText("未开始采集")
 
@@ -415,7 +428,11 @@ class Window(QMainWindow):
                     "no_change": "未发现差异",
                     "unknown": "无法判定",
                 }[verdict]
-                state = "部分完成，请检查漏采项" if status == "partial" else "采集完成"
+                state = {
+                    "partial": "部分完成，请检查漏采项",
+                    "complete": "采集完成",
+                    "review": "采集完成，单侧截图待复核",
+                }[status]
                 self.status.setText(f"{state} · 匹配 {count} 对 · {outcome}")
                 if self.auto.isChecked():
                     self.show_file(self.report)

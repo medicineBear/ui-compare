@@ -43,12 +43,60 @@ def render(path, result):
             "<small>红色标出差异，灰色表示不可比。点击图片查看原尺寸。"
             "只比较已配置的范围，视口和分块可能包含同一变化。坐标以各区域左上角为原点。</small>"
         )
+    if result.get("scrollCoverage"):
+        progress = []
+        for side, title in (("before", "旧版"), ("after", "新版")):
+            item = result["scrollCoverage"].get(side)
+            if item:
+                progress.append(f"{title} {item['full']}/{item['planned']}")
+        html.append(
+            "<p>滚动截图完整数 / 计划数　"
+            + "　".join(progress)
+            + "（不含初始视口和跳过项）</p>"
+        )
+    mode = result.get("ignoreTime", "off")
+    if mode != "off":
+        target = "秒数" if mode == "seconds" else "时分秒"
+        html.append(
+            f"<p>时间过滤已开启 · 识别到的{target}以浅灰色块显示，日期和周围文字仍参与对比。</p>"
+        )
+    counts = result.get("singleCounts", {})
+    if any(counts.values()):
+        html.append(
+            f'<p><a href="#single">单侧截图待复核</a>　疑似新增 {counts["added"]}　疑似删除 {counts["removed"]}　配对歧义 {counts["ambiguous"]}</p>'
+            "<small>覆盖率表示已拍到的内容范围。单侧截图没有参与双侧像素比较。新增和删除依据结构推断，请核对。</small>"
+        )
     if (path / "matching.html").is_file():
         html.append('<p><a href="matching.html">查看自动配对验收与预期待确认项</a></p>')
     for error in result["errors"]:
         html.append(f'<p class="warn">{escape(error)}</p>')
     html.append("</header>")
-    for row in result["regions"]:
+    first = True
+    for row in sorted(result["regions"], key=lambda r: "single" in r):
+        single = row.get("single")
+        if single:
+            if first:
+                html.append('<header id="single"><h2>单侧截图 · 待复核</h2></header>')
+                first = False
+            info = row["sides"][single["side"]]
+            category = {
+                "added": "疑似新增",
+                "removed": "疑似删除",
+                "ambiguous": "配对歧义",
+            }.get(single["category"], "待确认")
+            side = "旧版" if single["side"] == "before" else "新版"
+            w, h = info["size"]
+            file = info["image"]
+            html.append(
+                f"<section><h2>{category}　{side} {escape(single['id'])}</h2>"
+                f"<p>{w} × {h}　{info['tiles']} 块　覆盖 {pct(info['coverage'])}　排除 {info['excluded']:,} px</p>"
+            )
+            for reason in row["issues"]:
+                html.append(f'<p class="warn">{escape(reason)}</p>')
+            html.append(
+                f'<a href="{file}"><img loading="lazy" src="{file}" alt="{side}单侧截图"></a></section>'
+            )
+            continue
         count = row["changed"]
         summary = "不可比" if count is None else f"{count:,} 个差异像素"
         if row["layout"]:

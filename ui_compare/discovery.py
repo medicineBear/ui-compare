@@ -27,7 +27,7 @@ def inspect_page(page, allowed, root=None):
         if frame.url not in ("about:blank", "about:srcdoc"):
             try:
                 approved = origin(frame.url) in allowed
-            except (StopRun, ValueError):
+            except StopRun, ValueError:
                 approved = False
             if not approved:
                 node["status"] = "blocked"
@@ -149,18 +149,40 @@ def match(old, new):
             )
             taken[0].add(i)
             taken[1].add(j)
+    # 只用已有结构特征分类。相同编号仅表示发现顺序，不能跨侧配对。
     pending = []
-    for side, items, used in zip(SIDES, (old, new), taken):
+    for idx, (side, items, used) in enumerate(zip(SIDES, (old, new), taken)):
+        opposite = (new, old)[idx]
         for i, r in enumerate(items):
-            if i not in used:
-                pending.append(
-                    {
-                        "side": side,
-                        "id": r["id"],
-                        "reason": r.get("skip", "缺少唯一对应区域"),
-                        "target": target(r),
-                    }
+            if i in used:
+                continue
+            if r.get("skip"):
+                category = "skipped"
+            elif any(
+                r["kind"] == other["kind"]
+                and (not r["key"] or not other["key"] or r["key"] == other["key"])
+                and any(
+                    x and x == y for x, y in zip(tables[idx][i], tables[1 - idx][j])
                 )
+                for j, other in enumerate(opposite)
+            ):
+                category = "ambiguous"
+            else:
+                category = "removed" if side == "before" else "added"
+            pending.append(
+                {
+                    "side": side,
+                    "id": r["id"],
+                    "category": category,
+                    "reason": r.get(
+                        "skip",
+                        "缺少唯一对应区域"
+                        if category == "ambiguous"
+                        else "另一侧未找到对应区域",
+                    ),
+                    "target": target(r),
+                }
+            )
     return pairs, pending
 
 

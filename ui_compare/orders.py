@@ -221,7 +221,7 @@ def pages(side, inline=False, dialog=False):
         <div data-oracle="detail" aria-label="详情正文">{lines}{frame("east")}<p>已加载全部记录</p></div></dialog>"""
     files[base(side)] = document(f"""
       <nav><b>澄川商贸</b><strong>运营工作台</strong>{tabs}<small>华中运营部　 /　林沐</small></nav>
-      <main><header><div><h1>订单处理中心</h1><small>业务日 2026-12-30　　全部渠道　 /　全部仓库</small></div>
+      <main><header><div><h1>订单处理中心</h1><small>业务日 2026-12-30　　同步时间 09:15:{"57" if new else "03"}　　全部渠道　 /　全部仓库</small></div>
       <span>{actions}</span></header><section>{"".join(cards)}</section>
       <footer>共 8 个订单分组　　金额单位 CNY <span>演示数据　 /　{"升级后" if new else "升级前"}</span></footer></main>{popup}""")
     return files

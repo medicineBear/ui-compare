@@ -99,6 +99,7 @@ class TabPickerTests(unittest.TestCase):
             window.start.click()
             self.assertTrue(worker.requests.empty())
             window.run_name.setText("订单 01")
+            window.time_mode.setCurrentIndex(2)
             window.start.click()
             self.assertEqual(worker.requests.get_nowait()[0], "prepare")
             self.assertFalse(window.browse.isEnabled())
@@ -112,5 +113,6 @@ class TabPickerTests(unittest.TestCase):
                 worker.events.put(("prepare", ("page", [])))
                 window.receive()
             self.assertEqual(
-                worker.requests.get_nowait(), ("capture", (destination / "订单 01",))
+                worker.requests.get_nowait(),
+                ("capture", (destination / "订单 01", "time")),
             )

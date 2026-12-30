@@ -77,3 +77,20 @@ assert.equal(select({}).root,visibleDialogs[0]);
 visibleDialogs=[];
 assert.equal(select({expected:active}),false);
 console.log('Dialog isolation and transition checks passed');
+
+// 仅比较时间值的范围，不把日期、周围文字、无效时间或普通 HH:mm 当成时钟。
+const timeScript=fs.readFileSync(path.join(__dirname,'../ui_compare/time_ranges.js'),'utf8');
+const clockText={data:'同步 2026-12-30 09:13:01 已处理 9:25:56 / 12:00 / 24:01:03 / 11:77:09 / 15:10:65'};
+const registry=new Map();
+const timeProbe=vm.runInNewContext(timeScript,{
+  CSS:{highlights:registry}, Highlight:Set, NodeFilter:{SHOW_TEXT:4,SHOW_ELEMENT:1},
+  document:{
+    createTreeWalker:()=>{const nodes=[clockText,{data:'08:09:12',parentElement:{closest:()=>true}}];return {nextNode:()=>nodes.shift()};},
+    createRange:()=>({setStart(n,i){this.start=i;},setEnd(n,i){this.text=n.data.slice(this.start,i);}})
+  }
+});
+for(const [mode,expected] of [['seconds',['01','56']],['time',['09:13:01','9:25:56']]]){
+  assert.equal(timeProbe({name:'test',mode}),true);
+  assert.deepEqual(Array.from(registry.get('test'),r=>r.text),expected);
+}
+console.log('Clock range checks passed');

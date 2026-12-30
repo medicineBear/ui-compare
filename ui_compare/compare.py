@@ -45,10 +45,18 @@ def compare_region(path, index, key, entries, threshold):
         "changed": None,
         "layout": False,
     }
+    # 只有明确标记的单侧证据允许缺少另一侧。配对后采集失败仍属于缺失。
+    existing = [(side, e) for side, e in entries.items() if e is not None]
+    if len(existing) == 1:
+        side, entry = existing[0]
+        single = entry.get("single", {})
+        if single.get("side") == side and key == f"Single-{side}-{single.get('id')}":
+            row["single"] = single
     arrays = {}
     for side, entry in entries.items():
         if entry is None:
-            row["issues"].append(f"{side} 未匹配或未采集")
+            if "single" not in row:
+                row["issues"].append(f"{side} 未匹配或未采集")
             continue
         rgb, valid, covered, conflicts = assemble(path / side, entry)
         area = math.prod(entry["size"])
@@ -132,6 +140,8 @@ def compare(path, threshold=12, started=None):
     old, new = snapshots.values()
     if old["scenario"] != new["scenario"] or old.get("env") != new.get("env"):
         raise ValueError("快照场景或显示环境不一致")
+    if old.get("ignoreTime", "off") != new.get("ignoreTime", "off"):
+        raise ValueError("两侧时间处理方式不同")
     keys = list(dict.fromkeys([*old["regions"], *new["regions"]]))
     if not keys:
         errors.append("无可用区域")
@@ -151,14 +161,45 @@ def compare(path, threshold=12, started=None):
         )
     update("生成报告", 98)
     partial = bool(errors or any(r["issues"] for r in rows))
+    singles = [r for r in rows if "single" in r]
+    review = bool(singles)
     found = any(r["changed"] or r["layout"] for r in rows)
+    coverage = {}
+    for side, snap in snapshots.items():
+        if "plannedRegions" not in snap:
+            continue
+        planned = set(snap["plannedRegions"])
+        full = 0
+        for row in rows:
+            key = row["key"]
+            if key not in planned or key not in snap["regions"]:
+                continue
+            info = row["sides"][side]
+            if (
+                info["coverage"] == 1
+                and not info["conflicts"]
+                and not snap["regions"][key]["issues"]
+            ):
+                full += 1
+        coverage[side] = {"planned": len(planned), "full": full}
     result = {
         "run": path.name,
+        "scrollCoverage": coverage,
         "scenario": old["scenario"],
         "threshold": threshold,
+        "ignoreTime": old.get("ignoreTime", "off"),
         "engine": "OpenCV" if cv2 is not None else "NumPy / 单包围框",
         "status": "partial" if partial else "complete",
-        "verdict": "changed" if found else ("unknown" if partial else "no_change"),
+        "singleCounts": {
+            kind: sum(r["single"]["category"] == kind for r in singles)
+            for kind in ("added", "removed", "ambiguous")
+        },
+        "comparisonStatus": "review"
+        if review
+        else ("partial" if partial else "complete"),
+        "verdict": "changed"
+        if found
+        else ("unknown" if partial or review else "no_change"),
         "environment": old.get("env"),
         "errors": errors,
         "regions": rows,

@@ -1,7 +1,6 @@
 """python -m ui_compare"""
 
 import argparse
-import json
 import sys
 import time
 from pathlib import Path
@@ -33,6 +32,12 @@ def parser():
     )
     complex_cmd.add_argument(
         "--dialog", action="store_true", help="验证同一 URL 下的订单详情弹窗"
+    )
+    complex_cmd.add_argument(
+        "--ignore-time",
+        choices=("off", "seconds", "time"),
+        default="off",
+        help="演示时间值过滤",
     )
     mode = complex_cmd.add_mutually_exclusive_group()
     mode.add_argument(
@@ -109,7 +114,7 @@ def main(argv=None):
                 return 0
             score = run_edge(
                 path,
-                orders_config(),
+                {**orders_config(), "ignoreTime": args.ignore_time},
                 demo=True,
                 complex_demo=True,
                 login_demo=args.login,
@@ -133,15 +138,13 @@ def main(argv=None):
         result = compare(path, args.threshold, started)
         print(result["status"], result["verdict"], path.resolve() / "report.html")
         if args.cmd == "complex-demo":
-            # 6 个故意待确认的单侧候选仍保留在通用报告中。
-            expected_errors = [
-                f"{p['side']} {p['id']} 未采集，{p['reason']}"
-                for p in json.loads(
-                    (path / "scene.auto.local.json").read_text(encoding="utf-8")
-                )["pending"]
-            ]
-            clean = sorted(result["errors"]) == sorted(expected_errors) and all(
-                not r["issues"] for r in result["regions"]
+            expected = (
+                {"added": 1, "removed": 1, "ambiguous": 4}
+                if not args.dialog
+                else {"added": 0, "removed": 0, "ambiguous": 0}
+            )
+            clean = (
+                result["status"] == "complete" and result["singleCounts"] == expected
             )
             east = next(p["key"] for p in score["correct"] if p["before"] == "east")
             if clean and any(
@@ -155,7 +158,12 @@ def main(argv=None):
                 return 0
             print("采集存在额外异常或未检出华东仓变化，请核对报告")
             return 2
-        return 0 if result["status"] == "complete" else 2
+        return (
+            0
+            if result["comparisonStatus"] == "complete"
+            and result["status"] == "complete"
+            else 2
+        )
     except (Exception, KeyboardInterrupt) as exc:  # noqa: BLE001 - CLI 输出禁止包含页面原文
         cancelled = isinstance(exc, KeyboardInterrupt)
         if cancelled:

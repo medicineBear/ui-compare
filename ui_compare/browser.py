@@ -7,6 +7,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
+from uuid import uuid4
 
 from PIL import Image, ImageChops
 
@@ -272,6 +273,33 @@ def rectangle(frame, loc, insets):
     }
 
 
+TIME_RANGES = Path(__file__).with_name("time_ranges.js").read_text(encoding="utf-8")
+
+
+@contextmanager
+def time_style(page, mode):
+    if mode == "off":
+        yield None
+        return
+    if mode not in ("seconds", "time"):
+        raise StopRun("ignoreTime 必须是 off、seconds 或 time")
+    name = "ui-compare-" + uuid4().hex
+    frames = []
+    try:
+        for frame in page.frames:
+            if not frame.evaluate(TIME_RANGES, {"mode": mode, "name": name}):
+                raise MaskFailure(
+                    "当前浏览器不支持时间标记，请更新 Edge 或关闭忽略时间。"
+                )
+            frames.append(frame)
+        # 在截图阶段用同色块替代字形，保留位置和占位。缺失/移动仍能检出。
+        yield f"::highlight({name}) {{ color:#d2d8e0; background-color:#d2d8e0; text-shadow:none; }}"
+    finally:
+        for frame in frames:
+            if not frame.is_detached():
+                frame.evaluate("name => CSS.highlights.delete(name)", name)
+
+
 def stable(page, config, side, measure, guard):
     """只把两次采样一致且几何位置稳定的脱敏图块交给写盘层。"""
     last = None
@@ -282,13 +310,15 @@ def stable(page, config, side, measure, guard):
             last = None
             continue
         before = measure()
-        data = page.screenshot(
-            scale="css",
-            caret="hide",
-            mask=masks(page, config, side),
-            mask_color=MASK,
-            timeout=5000,
-        )
+        with time_style(page, config.get("ignoreTime", "off")) as style:
+            data = page.screenshot(
+                scale="css",
+                caret="hide",
+                style=style,
+                mask=masks(page, config, side),
+                mask_color=MASK,
+                timeout=5000,
+            )
         guard()
         after = measure()
         if before != after:
@@ -333,6 +363,26 @@ def preserve(page, snap):
                 snap["errors"].append("框架已失效，无法确认滚动恢复")
 
 
+def trim_repeated_edges(image, meta, insets):
+    """单侧证据保留整张表，固定边仅在对应的首块或末块保留一次。"""
+    left, top, right, bottom = insets
+    x, y, w, h = meta["bounds"]
+    sw, sh = meta["size"]
+    sx, sy = map(round, meta["scroll"])
+    l, t, r, b = meta["clip"]
+    l2 = max(l, x + left) if sx > 0 else l
+    t2 = max(t, y + top) if sy > 0 else t
+    r2 = min(r, x + w - right) if sx + w < sw else r
+    b2 = min(b, y + h - bottom) if sy + h < sh else b
+    if l2 >= r2 or t2 >= b2:
+        raise StopRun("固定区遮住了全部可见内容")
+    dx, dy = l2 - l, t2 - t
+    meta["clip"] = (l2, t2, r2, b2)
+    meta["offset"] = [meta["offset"][0] + dx, meta["offset"][1] + dy]
+    meta["corners"] = [[cx - dx, cy - dy, *rest] for cx, cy, *rest in meta["corners"]]
+    return image.crop((dx, dy, r2 - l, b2 - t))
+
+
 def scan(page, config, side, rule, snap, folder, guard, budget):
     from .dialog import require_inside
     from .progress import update
@@ -345,8 +395,10 @@ def scan(page, config, side, rule, snap, folder, guard, budget):
     if len(insets) != 4 or not all(type(i) is int and i >= 0 for i in insets):
         raise StopRun("固定边界参数无效")
 
+    keep_edges = "single" in rule and any(insets)
+
     def measure():
-        return rectangle(frame, loc, insets)
+        return rectangle(frame, loc, [0] * 4 if keep_edges else insets)
 
     initial = measure()
     entry = region(
@@ -355,9 +407,15 @@ def scan(page, config, side, rule, snap, folder, guard, budget):
         insets=insets,
         unknown=rule.get("virtual", False),
     )
+    if "single" in rule:
+        entry["single"] = rule["single"]
     snap["regions"][rule["key"]] = entry
     l, t, r, b = initial["clip"]
     visible = (r - l, b - t)
+    if keep_edges:
+        visible = (r - l - insets[0] - insets[2], b - t - insets[1] - insets[3])
+        if min(visible) <= 0:
+            raise StopRun("固定区遮住了全部可见内容")
     # 父级只露出一部分时按实际露出宽高步进，末块仍需遵守内层最大滚动值。
     positions = grid(initial["size"], initial["window"], visible)
     for index, (x, y) in enumerate(positions):
@@ -383,6 +441,8 @@ def scan(page, config, side, rule, snap, folder, guard, budget):
             break
         if image.size != tuple(initial["window"]) and "父级裁剪" not in entry["issues"]:
             entry["issues"].append("父级裁剪")
+        if keep_edges:
+            image = trim_repeated_edges(image, meta, insets)
         ox, oy = meta["offset"]
         if (
             ox < 0
@@ -412,11 +472,35 @@ def collect(pages, config, path):
     budget = [1000]
     snaps = {s: snapshot(config["scenario"], s) for s in SIDES}
 
+    plans = {s: list(config.get("regions", [])) for s in SIDES}
+    keys = {r["key"] for r in config.get("regions", [])}
     for side, snap in snaps.items():
+        snap["ignoreTime"] = config.get("ignoreTime", "off")
         snap["errors"].extend(config.get("discoveryIssues", []))
-        for entry in config.get("pending", []):
-            if entry["side"] == side:
-                snap["errors"].append(f"{entry['id']} 未采集，{entry['reason']}")
+        for item in config.get("pending", []):
+            if item["side"] != side:
+                continue
+            # 旧配置没有 category，仅对可定位的歧义候选补拍。
+            category = item.get(
+                "category",
+                "ambiguous" if item.get("reason") == "缺少唯一对应区域" else "skipped",
+            )
+            if category == "skipped":
+                snap["errors"].append(f"{item['id']} 未采集，{item['reason']}")
+                continue
+            key = f"Single-{side}-{item['id']}"
+            if key in keys:
+                raise StopRun("单侧区域编号与配置重复")
+            keys.add(key)
+            plans[side].append(
+                {
+                    **item["target"],
+                    "key": key,
+                    "single": {"category": category, "id": item["id"], "side": side},
+                }
+            )
+
+        snap["plannedRegions"] = [rule["key"] for rule in plans[side]]
 
     def moved(*_):
         nav.append(True)
@@ -470,11 +554,13 @@ def collect(pages, config, path):
             snap = snaps[side]
             guard()
             with preserve(page, snap):
-                if not config.get("regions") and not (
-                    config.get("_dialogs") and "discoveryIssues" in config
+                rules = plans[side]
+                if (
+                    not rules
+                    and not config.get("pending")
+                    and not (config.get("_dialogs") and "discoveryIssues" in config)
                 ):
                     snap["errors"].append("仅采集初始视口，未指定滚动区域")
-                rules = config.get("regions", [])
                 for i, rule in enumerate(rules):
                     update(
                         f"{'旧版' if side == 'before' else '新版'} · 区域 {i + 1}/{len(rules)}",
@@ -494,7 +580,7 @@ def collect(pages, config, path):
                             guard,
                             budget,
                         )
-                    except (MaskFailure, Cancelled):
+                    except MaskFailure, Cancelled:
                         raise
                     except StopRun as error:
                         guard()
@@ -510,7 +596,7 @@ def collect(pages, config, path):
         guard()
         for s in SIDES:
             save_json(path / s / "snapshot.json", snaps[s])
-    except (StopRun, KeyboardInterrupt):
+    except StopRun, KeyboardInterrupt:
         for s in SIDES:
             if snaps[s]["errors"]:
                 save_json(path / s / "errors.json", snaps[s]["errors"])
@@ -606,7 +692,11 @@ def run_edge(
         from . import login_demo as simulation
 
         if not (
-            demo and complex_demo and cdp_port is None and config == simulation.config()
+            demo
+            and complex_demo
+            and cdp_port is None
+            and {k: v for k, v in config.items() if k != "ignoreTime"}
+            == simulation.config()
         ):
             raise StopRun("模拟操作仅限内置订单测试")
     with sync_playwright() as pw:
