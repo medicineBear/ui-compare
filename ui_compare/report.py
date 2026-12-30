@@ -43,6 +43,8 @@ def render(path, result):
             "<small>红色标出差异，灰色表示不可比。点击图片查看原尺寸。"
             "只比较已配置的范围，视口和分块可能包含同一变化。坐标以各区域左上角为原点。</small>"
         )
+    if (path / "matching.html").is_file():
+        html.append('<p><a href="matching.html">查看自动配对验收与预期待确认项</a></p>')
     for error in result["errors"]:
         html.append(f'<p class="warn">{escape(error)}</p>')
     html.append("</header>")

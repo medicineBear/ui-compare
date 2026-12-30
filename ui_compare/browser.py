@@ -485,6 +485,7 @@ def run_edge(
     cdp_port=None,
     headless=False,
     discover_only=False,
+    complex_demo=False,
     auto=False,
 ):
     from playwright.sync_api import sync_playwright
@@ -512,7 +513,11 @@ def run_edge(
                         service_workers="block" if demo else "allow",
                     )
                     owned.append(ctx)
-                    if demo:
+                    if complex_demo:
+                        from .orders import fixture
+
+                        fixture(ctx)
+                    elif demo:
                         browser_fixture(ctx)
                     page = ctx.pages[0] if ctx.pages else ctx.new_page()
                     page.goto(config[side], wait_until="load", timeout=30000)
@@ -529,9 +534,17 @@ def run_edge(
                 from .discovery import discover
 
                 config = discover(pages, config, path)
-                if discover_only:
+                if complex_demo:
+                    from .benchmark import verify
+
+                    result = verify(pages, config, path)
+                    if discover_only or not result["passed"]:
+                        return result
+                elif discover_only:
                     return config
             collect(pages, config, path)
+            if complex_demo:
+                return result
         finally:
             for ctx in reversed(owned):
                 ctx.close()

@@ -1,6 +1,7 @@
 """python -m ui_compare"""
 
 import argparse
+import json
 import sys
 import time
 from pathlib import Path
@@ -25,6 +26,13 @@ def parser():
     demo.add_argument(
         "--auto", action="store_true", help="忽略预设区域，自动发现后采集"
     )
+    complex_cmd = sub.add_parser("complex-demo", help="订单工作台配对验收")
+    complex_cmd.add_argument("--headless", action="store_true")
+    mode = complex_cmd.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--preview", action="store_true", help="只输出可离线查看的双版本页面"
+    )
+    mode.add_argument("--match-only", action="store_true", help="只验收配对，不截图")
     discover = sub.add_parser("discover", help="只发现区域并生成配置，不截图")
     source = discover.add_mutually_exclusive_group(required=True)
     source.add_argument("--demo", action="store_true")
@@ -78,6 +86,30 @@ def main(argv=None):
                 path, config, demo=args.demo, cdp_port=args.cdp_port, discover_only=True
             )
             return 2 if generated["pending"] or generated["discoveryIssues"] else 0
+        elif args.cmd == "complex-demo":
+            from .orders import base, pages
+            from .orders import config as orders_config
+
+            if args.preview:
+                for side in SIDES:
+                    page = path / f"{side}.html"
+                    page.write_text(
+                        pages(side, inline=True)[base(side)], encoding="utf-8"
+                    )
+                    print(page.resolve())
+                return 0
+            score = run_edge(
+                path,
+                orders_config(),
+                demo=True,
+                complex_demo=True,
+                discover_only=args.match_only,
+                headless=args.headless,
+            )
+            if not score["passed"]:
+                return 1
+            if args.match_only:
+                return 0
         elif args.cmd == "browser-demo":
             config = read_config(
                 Path(__file__).resolve().parents[1] / "examples/demo.json"
@@ -89,6 +121,25 @@ def main(argv=None):
             )
         result = compare(path, args.threshold, started)
         print(result["status"], result["verdict"], path.resolve() / "report.html")
+        if args.cmd == "complex-demo":
+            # 6 个故意待确认的单侧候选仍保留在通用报告中。
+            expected_errors = [
+                f"{p['side']} {p['id']} 未采集，{p['reason']}"
+                for p in json.loads(
+                    (path / "scene.auto.local.json").read_text(encoding="utf-8")
+                )["pending"]
+            ]
+            clean = sorted(result["errors"]) == sorted(expected_errors) and all(
+                not r["issues"] for r in result["regions"]
+            )
+            east = next(p["key"] for p in score["correct"] if p["before"] == "east")
+            if clean and any(
+                r["key"] == east and r["changed"] for r in result["regions"]
+            ):
+                print("预设待确认项符合预期，已检出华东仓变化")
+                return 0
+            print("采集存在额外异常或未检出华东仓变化，请核对报告")
+            return 2
         return 0 if result["status"] == "complete" else 2
     except (Exception, KeyboardInterrupt) as exc:  # noqa: BLE001 - CLI 输出禁止包含页面原文
         cancelled = isinstance(exc, KeyboardInterrupt)

@@ -44,3 +44,6 @@ assert.equal(data.regions[1].selector,'.grid');
 assert.deepEqual(data.regions[1].insets,[40,100,0,0]);
 assert.equal(data.regions[2].selector,'.panel >> css=.wide');
 console.log('DOM probe checks passed');
+const linked=add('div',root,398,176,644,278,{'aria-labelledby':'dynamic-42424'},{overflowX:'auto',overflowY:'auto'});
+document.getElementById=id=>id==='dynamic-42424'?{innerText:'已收款'}:null;
+assert.equal(probe().regions.at(-1).label,'已收款');

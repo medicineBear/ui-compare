@@ -41,9 +41,12 @@
   const owners = new Map();
   function identity(e) {
     const k = attrs.find(a => token(e.getAttribute(a)));
+    // aria-labelledby 的 ID 常由低代码组件动态生成，只用引用的可见标签配对。
+    const ids = (e.getAttribute('aria-labelledby') || '').trim().split(/\s+/).filter(Boolean);
+    const linked = ids.map(id => e.getRootNode().getElementById(id)?.innerText || '').join(' ').trim();
     return {
       key: k ? e.getAttribute(k) : '',
-      label: (e.getAttribute('aria-label') || e.getAttribute('title') || '').trim().slice(0,128),
+      label: (linked || e.getAttribute('aria-label') || e.getAttribute('title') || '').trim().slice(0,128),
       role: e.getAttribute('role') || '',
     };
   }

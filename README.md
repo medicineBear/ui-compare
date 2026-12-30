@@ -25,6 +25,38 @@ uv run python -m ui_compare browser-demo --headless
 
 `browser-demo` 用 Playwright 路由提供保留域名下的测试页面，不访问实际业务系统。要执行带断言的真实 Edge 测试，设置环境变量 `UI_COMPARE_EDGE=1` 后运行 `uv run python -m unittest tests.test_browser.BrowserContractTests.test_real_edge -v`。默认测试跳过两项真实 Edge 测试。设置上述变量后运行完整测试集可同时检查手动和自动两条路径。若已安装 Node.js，可额外执行 `node tests/probe.cjs` 验证浏览器探测脚本。
 
+## 复杂订单工作台验收
+
+直接在仓库根目录执行，无需配置业务地址或手写区域。测试用 Playwright 路由提供两套 .test 域名的合成页面，拦截其他请求。全程不连接实际订单系统。
+
+```shell
+# 运行自动发现、检查配对、采集截图并生成差异报告
+uv run python -m ui_compare complex-demo
+
+# 只验证自动配对，不执行滚动截图
+uv run python -m ui_compare complex-demo --match-only
+
+# 不启动浏览器，输出本地可打开的 before.html 和 after.html
+uv run python -m ui_compare complex-demo --preview
+```
+
+离线预览使用内嵌文档，不验证跨域。实机命令分别加载旧版和新版订单中心。两版每侧有 10 个滚动区域，ID 和 class 在加载时随机生成。表格调序、新增包装层、移除打印入口、增加调拨入口，并在华东仓第 7 行植入状态变化。
+
+| 场景 | 正确行为 |
+| --- | --- |
+| 华东仓、华西仓 | 两个同级 iframe 分支换位，旧版各 3 层、新版各 4 层。通过框架上下文配对两张同名明细表 |
+| 已收款、退货退款 | 相同列结构，使用 aria-labelledby 指向的标题配对，两侧引用 ID 不同 |
+| 发票申请 | 改名为开票管理并移动，按稳定业务键配对 |
+| 物流跟踪、运输节点 | 纵向容器内嵌横向滚动条，独立配对两个区域 |
+| 人工复核 A/B | 同名、同结构、顺序交换，缺少可靠依据，两侧各留两项 |
+| 旧版预留单、新版调拨单 | 单侧删除和新增，虽然标签相同但业务键不同，两侧各留一项 |
+
+**判读**　打开任务目录的 `matching.html`，核对 7 对正确、0 误配、0 漏配和每侧 3 项待确认。机器可读结果在 `matching.json`。配对程序不读取测试标记。配对结束后，验收程序使用实际生成的选择器重新查找元素，并读取独立的 data-oracle 标记核对业务身份。配对验收失败时退出码为 1，停止后续截图。
+
+全流程的 `report.html` 保留通用的 `partial changed` 结论。6 个刻意无法配对的候选不会被标记为已覆盖。配对通过、仅存在这 6 个预期提示且检测到华东仓变化时，演示命令返回 0。额外的采集异常或未发现指定变化时返回 2。普通业务命令的退出码不变。
+
+离线回归可运行 `uv run python -m unittest tests.test_orders -v`。测试从模板读取候选语义，随机打乱两侧顺序 30 次，验证误配、漏配和遗漏待确认项会导致验收失败。实际浏览器、布局与跨域选择器仍以 Edge 运行结果为准。
+
 ## 自动发现与配对
 
 先用内置双层 iframe 验证自动流程。下面的命令忽略演示预设的 regions，自动生成两侧选择器后立即采集。
