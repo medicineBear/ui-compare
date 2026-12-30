@@ -1,0 +1,46 @@
+// A small DOM double for exercising the actual browser probe without starting Edge.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const code = fs.readFileSync(path.join(__dirname, '../ui_compare/discover.js'), 'utf8');
+function scope(host) {
+  return {
+    host, nodes: [],
+    querySelectorAll(selector) {
+      if (selector === '*') return this.nodes;
+      if (selector.startsWith('.')) return this.nodes.filter(e => e.classList.includes(selector.slice(1)));
+      return this.nodes.filter(e => e.localName === selector);
+    }
+  };
+}
+const document = scope();
+function add(tag, parent, w, h, sw=w, sh=h, attrs={}, style={}, tree=document) {
+  const e = {
+    localName:tag, parentElement:parent, classList:attrs.class?.split(' ') || [], id:attrs.id,
+    getRootNode:()=>tree, getAttribute:k=>attrs[k] || null, getClientRects:()=>[{}],
+    clientWidth:w, clientHeight:h, scrollWidth:sw, scrollHeight:sh,
+    clientTop:0, clientLeft:0,
+    getBoundingClientRect:()=>({top:0,left:0,bottom:h,right:w,width:w,height:h}),
+    style:{overflowX:'visible',overflowY:'visible',position:'static',top:'auto',left:'auto',bottom:'auto',right:'auto',...style}
+  };
+  tree.nodes.push(e);
+  return e;
+}
+const root=document.scrollingElement=add('html',null,1280,900,1280,1800);
+add('iframe',root,900,680);
+const grid=add('article',root,840,620,2440,1900,{id:'dynamic123456',class:'grid'},{overflowX:'auto',overflowY:'scroll'});
+add('header',grid,840,100,840,100,{}, {position:'sticky',top:'0px'});
+add('aside',grid,40,1800,40,1800,{}, {position:'sticky',left:'0px'});
+add('section',grid,200,100,300,500,{}, {overflowY:'hidden'});
+const host=add('x-panel',root,200,100,200,100,{class:'panel'});
+host.shadowRoot=scope(host);
+add('div',null,100,100,300,100,{class:'wide'},{overflowX:'auto'},host.shadowRoot);
+const probe=vm.runInNewContext(code,{document,getComputedStyle:e=>e.style,CSS:{escape:s=>s}});
+const data=JSON.parse(JSON.stringify(probe()));
+assert.equal(data.frames[0].selector,'iframe');
+assert.deepEqual(data.regions.map(e=>e.axes),['y','xy','x']);
+assert.equal(data.regions[1].selector,'.grid');
+assert.deepEqual(data.regions[1].insets,[40,100,0,0]);
+assert.equal(data.regions[2].selector,'.panel >> css=.wide');
+console.log('DOM probe checks passed');

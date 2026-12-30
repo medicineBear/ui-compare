@@ -1,0 +1,216 @@
+"""在已绑定的页面中发现区域。文字标签仅在内存中参与匹配。"""
+
+from collections import Counter
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from playwright.sync_api import Error as BrowserError
+
+from .browser import StopRun, origin, preflight
+from .core import SIDES, save_json
+
+PROBE = Path(__file__).with_name("discover.js").read_text(encoding="utf-8")
+
+
+def inspect_page(page, allowed):
+    frames, candidates, issues = [], [], []
+    visited = set()
+
+    def walk(frame, chain, labels, visible):
+        if frame in visited:
+            return
+        visited.add(frame)
+        node = {"frames": chain, "visible": visible, "status": "ok"}
+        frames.append(node)
+        if frame.url not in ("about:blank", "about:srcdoc"):
+            try:
+                approved = origin(frame.url) in allowed
+            except (StopRun, ValueError):
+                approved = False
+            if not approved:
+                node["status"] = "blocked"
+                url = urlsplit(frame.url)
+                if (
+                    url.scheme in ("http", "https")
+                    and not url.username
+                    and not url.password
+                ):
+                    node["origin"] = f"{url.scheme}://{url.netloc}"
+                issues.append(
+                    f"框架 {len(frames) - 1} 未获准，未读取内容，请核对 discovery.json 中的来源"
+                )
+                return
+        try:
+            data = frame.evaluate(PROBE)
+        except BrowserError:
+            node["status"] = "unavailable"
+            issues.append(f"框架 {len(frames) - 1} 无法读取")
+            return
+        node["scrollCount"] = len(data["regions"])
+        for r in data["regions"]:
+            r["frames"] = chain
+            r["context"] = labels
+            r["id"] = f"R{len(candidates) + 1:03d}"
+            candidates.append(r)
+            if not visible or not r["visible"]:
+                r["skip"] = "当前不可见"
+                continue
+            try:
+                if frame.locator(r["selector"]).count() != 1:
+                    r["skip"] = "定位不唯一"
+            except BrowserError:
+                r["skip"] = "定位失败"
+        for f in data["frames"]:
+            path = [*chain, f["selector"]]
+            child = None
+            try:
+                owner = frame.locator(f["selector"])
+                if owner.count() == 1:
+                    handle = owner.element_handle(timeout=1500)
+                    try:
+                        child = handle.content_frame()
+                    finally:
+                        handle.dispose()
+            except BrowserError:
+                child = None
+            if child is None:
+                frames.append(
+                    {"frames": path, "visible": f["visible"], "status": "unresolved"}
+                )
+                issues.append(f"框架 {len(frames) - 1} 尚未加载或定位不唯一")
+                continue
+            walk(
+                child, path, (*labels, f["key"] or f["label"]), visible and f["visible"]
+            )
+
+    walk(page.main_frame, [], (), True)
+    if set(page.frames) != visited:
+        issues.append("框架树变化或存在无法定位的子框架，请在加载完成后重新扫描")
+    return frames, candidates, issues
+
+
+def target(item):
+    out = {k: item[k] for k in ("frames", "selector", "insets")}
+    if item.get("virtual"):
+        out["virtual"] = True
+    return out
+
+
+def match(old, new):
+    """在双方都唯一时才建立对应关系，避免按 DOM 顺序猜配。"""
+
+    def signatures(item):
+        ctx = tuple(v for v in item["context"] if v)
+        key, label, kind = item["key"], item["label"], item["kind"]
+        return (
+            (kind, key) if key else None,
+            (kind, label) if label else None,
+            (kind, ctx, key, label, item["role"], item["axes"]) if ctx else None,
+            (kind, key, label, item["role"], item["axes"], bool(item["frames"])),
+        )
+
+    tables = [[signatures(i) for i in side] for side in (old, new)]
+    taken = [set(), set()]
+    pairs = []
+    for rank, reason in enumerate(("业务键", "区域标签", "框架上下文", "唯一滚动类型")):
+        counts = [Counter(row[rank] for row in table) for table in tables]
+        lookup = {row[rank]: j for j, row in enumerate(tables[1])}
+        for i, sig in enumerate(tables[0]):
+            value = sig[rank]
+            if not value or any(c[value] != 1 for c in counts):
+                continue
+            j = lookup[value]
+            a, b = old[i], new[j]
+            if i in taken[0] or j in taken[1] or a.get("skip") or b.get("skip"):
+                continue
+            if a["key"] and b["key"] and a["key"] != b["key"]:
+                continue
+            if rank == 3:
+                if tuple(filter(bool, a["context"])) != tuple(
+                    filter(bool, b["context"])
+                ):
+                    continue
+                if any(
+                    min(x, y) < 0.65 * max(x, y)
+                    for x, y in zip(a["viewport"], b["viewport"])
+                ):
+                    continue
+            pairs.append(
+                {
+                    "key": f"Auto-{a['id']}",
+                    "before": target(a),
+                    "after": target(b),
+                    "match": reason,
+                    "candidates": [a["id"], b["id"]],
+                }
+            )
+            taken[0].add(i)
+            taken[1].add(j)
+    pending = []
+    for side, items, used in zip(SIDES, (old, new), taken):
+        for i, r in enumerate(items):
+            if i not in used:
+                pending.append(
+                    {
+                        "side": side,
+                        "id": r["id"],
+                        "reason": r.get("skip", "缺少唯一对应区域"),
+                        "target": target(r),
+                    }
+                )
+    return pairs, pending
+
+
+def discover(pages, config, folder):
+    allowed = {origin(u) for u in config.get("allow", [])}
+    inventory = {}
+    candidates = []
+    problems = []
+    bound = [(p.url, tuple(p.frames)) for p in pages]
+    # 发现阶段不进入配置的 state 框架。正式采集仍先校验所有来源和业务标志。
+    check = {**config, "state": None}
+    baseline = preflight(pages, check)
+    for page, side in zip(pages, SIDES):
+        page.bring_to_front()
+        frames, items, issues = inspect_page(page, allowed | {origin(config[side])})
+        candidates.append(items)
+        problems.extend(f"{side} {reason}" for reason in issues)
+        inventory[side] = {
+            "frames": frames,
+            "regions": [
+                {
+                    k: v
+                    for k, v in r.items()
+                    if k not in ("label", "context", "key", "role")
+                }
+                for r in items
+            ],
+        }
+        print(f"{side} 发现 {len(frames) - 1} 个子框架，{len(items)} 个滚动区域")
+    if bound != [(p.url, tuple(p.frames)) for p in pages] or baseline != preflight(
+        pages, check
+    ):
+        raise StopRun("扫描期间页面已变化，请重新发现")
+    pairs, pending = match(*candidates)
+    result = {
+        **config,
+        "regions": pairs,
+        "pending": pending,
+        "discoveryIssues": problems,
+    }
+    save_json(folder / "discovery.json", inventory)
+    # 不将地址中的查询参数和片段复制到新的文件。
+    exported = result.copy()
+    exported.pop("bindings", None)
+    for side in SIDES:
+        url = urlsplit(result[side])
+        exported[side] = url._replace(query="", fragment="").geturl()
+    exported["allow"] = [
+        f"{urlsplit(u).scheme}://{urlsplit(u).netloc}" for u in result.get("allow", [])
+    ]
+    save_json(folder / "scene.auto.local.json", exported)
+    print(
+        f"匹配 {len(pairs)} 对，待确认 {len(pending)} 项，框架异常 {len(problems)} 项"
+    )
+    print("区域配置", folder.resolve() / "scene.auto.local.json")
+    return result

@@ -1,0 +1,6 @@
+{
+  "scenario": "orders-auto",
+  "before": "https://old.example.test/orders",
+  "after": "https://new.example.test/orders",
+  "allow": []
+}

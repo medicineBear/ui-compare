@@ -20,7 +20,17 @@ ENV = """() => ({width:innerWidth,height:innerHeight,dpr:devicePixelRatio,
  font:getComputedStyle(document.body).fontFamily})"""
 # 避免把 DOM、业务文本、输入值和 URL 持久化。
 POSITIONS = """() => Array.from(new Set([document.scrollingElement,
- ...document.querySelectorAll('*')])).filter(e => e && (e===document.scrollingElement ||
+ ...(() => {
+   const nodes=[];
+   function walk(scope) {
+     for (const e of scope.querySelectorAll('*')) {
+       nodes.push(e);
+       if (e.shadowRoot) walk(e.shadowRoot);
+     }
+   }
+   walk(document);
+   return nodes;
+ })()])).filter(e => e && (e===document.scrollingElement ||
  e.scrollHeight>e.clientHeight || e.scrollWidth>e.clientWidth))
  .map(e => [e,e.scrollLeft,e.scrollTop])"""
 RESTORE = """items => {
@@ -33,7 +43,7 @@ MEASURE = """e => {
  const x=root?0:b.left+e.clientLeft, y=root?0:b.top+e.clientTop;
  const w=e.clientWidth,h=e.clientHeight;
  let l=Math.max(0,x), t=Math.max(0,y), r=Math.min(innerWidth,x+w), d=Math.min(innerHeight,y+h);
- for(let a=e;a;a=a.parentElement){
+ for(let a=e;a;a=a.parentElement || a.getRootNode().host){
    const s=getComputedStyle(a);
    if(s.transform!=='none' || parseFloat(s.zoom || 1)!==1 || s.rotate && s.rotate!=='none'
      || s.scale && s.scale!=='none') throw Error('transform');
@@ -314,6 +324,12 @@ def collect(pages, config, path):
     budget = [1000]
     snaps = {s: snapshot(config["scenario"], s) for s in SIDES}
 
+    for side, snap in snaps.items():
+        snap["errors"].extend(config.get("discoveryIssues", []))
+        for entry in config.get("pending", []):
+            if entry["side"] == side:
+                snap["errors"].append(f"{entry['id']} 未采集，{entry['reason']}")
+
     def moved(*_):
         nav.append(True)
 
@@ -400,6 +416,18 @@ def read_config(file):
     config = json.loads(Path(file).read_text(encoding="utf-8"))
     for side in SIDES:
         origin(config[side])
+    if config.get("bindings"):
+        pending = {(r["side"], r["id"]): r for r in config.get("pending", [])}
+        for old, new in config["bindings"].items():
+            try:
+                before = pending.pop(("before", old))["target"]
+                after = pending.pop(("after", new))["target"]
+            except KeyError:
+                raise StopRun("bindings 必须引用不同的待确认候选编号") from None
+            config.setdefault("regions", []).append(
+                {"key": f"Manual-{old}", "before": before, "after": after}
+            )
+        config["pending"] = list(pending.values())
     keys = {VIEW}
     for rule in config.get("regions", []):
         key = rule["key"]
@@ -449,7 +477,16 @@ def attach(browser, config):
     return pages
 
 
-def run_edge(path, config, *, demo=False, cdp_port=None, headless=False):
+def run_edge(
+    path,
+    config,
+    *,
+    demo=False,
+    cdp_port=None,
+    headless=False,
+    discover_only=False,
+    auto=False,
+):
     from playwright.sync_api import sync_playwright
 
     with sync_playwright() as pw:
@@ -488,6 +525,12 @@ def run_edge(path, config, *, demo=False, cdp_port=None, headless=False):
                 )
                 if answer != "YES":
                     raise KeyboardInterrupt
+            if discover_only or auto or "regions" not in config:
+                from .discovery import discover
+
+                config = discover(pages, config, path)
+                if discover_only:
+                    return config
             collect(pages, config, path)
         finally:
             for ctx in reversed(owned):

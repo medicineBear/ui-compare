@@ -20,11 +20,21 @@ def parser():
     sub.add_parser("demo", help="离线模拟 V0.2 的固定表头案例").add_argument(
         "--missing", action="store_true"
     )
-    sub.add_parser("browser-demo", help="使用本机 Edge 对照嵌套测试页").add_argument(
-        "--headless", action="store_true"
+    demo = sub.add_parser("browser-demo", help="使用本机 Edge 对照嵌套测试页")
+    demo.add_argument("--headless", action="store_true")
+    demo.add_argument(
+        "--auto", action="store_true", help="忽略预设区域，自动发现后采集"
     )
+    discover = sub.add_parser("discover", help="只发现区域并生成配置，不截图")
+    source = discover.add_mutually_exclusive_group(required=True)
+    source.add_argument("--demo", action="store_true")
+    source.add_argument("--config", type=Path)
+    discover.add_argument("--cdp-port", type=int)
     capture = sub.add_parser("capture", help="按配置采集两个获批的测试页面")
     capture.add_argument("config", type=Path)
+    capture.add_argument(
+        "--auto", action="store_true", help="重新发现并替代配置中的区域"
+    )
     capture.add_argument("--cdp-port", type=int)
     sub.add_parser("replay", help="读取已保存的快照并重算").add_argument(
         "source", type=Path
@@ -57,13 +67,26 @@ def main(argv=None):
                     tile(path / side, entry, im.convert("RGB"), 0, 0)
                 snap["regions"]["导入图片"] = entry
                 save_json(path / side / "snapshot.json", snap)
+        elif args.cmd == "discover":
+            if args.demo and args.cdp_port is not None:
+                raise StopRun("演示模式不使用 CDP")
+            config = read_config(
+                args.config
+                or Path(__file__).resolve().parents[1] / "examples/demo.json"
+            )
+            generated = run_edge(
+                path, config, demo=args.demo, cdp_port=args.cdp_port, discover_only=True
+            )
+            return 2 if generated["pending"] or generated["discoveryIssues"] else 0
         elif args.cmd == "browser-demo":
             config = read_config(
                 Path(__file__).resolve().parents[1] / "examples/demo.json"
             )
-            run_edge(path, config, demo=True, headless=args.headless)
+            run_edge(path, config, demo=True, headless=args.headless, auto=args.auto)
         else:
-            run_edge(path, read_config(args.config), cdp_port=args.cdp_port)
+            run_edge(
+                path, read_config(args.config), cdp_port=args.cdp_port, auto=args.auto
+            )
         result = compare(path, args.threshold, started)
         print(result["status"], result["verdict"], path.resolve() / "report.html")
         return 0 if result["status"] == "complete" else 2
@@ -82,6 +105,7 @@ def main(argv=None):
             "status": "cancelled" if cancelled else "failed",
             "scenario": args.cmd,
             "verdict": "unknown",
+            "regions": [],
             "errors": [message],
             "run": path.name,
         }

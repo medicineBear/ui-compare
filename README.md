@@ -13,7 +13,7 @@ uv run python -m unittest discover -v
 uv run python -m ui_compare browser-demo --headless
 ```
 
-项目在 [pyproject.toml](pyproject.toml) 中使用公司 Nexus 作为默认且唯一声明的 Python 包索引。PyPI 仓库根地址后追加了 `simple/`。HTTP 信任范围仅为 `192.168.6.207:8081`，请在可信内网使用。若有额外的 `UV_INDEX`、`UV_DEFAULT_INDEX` 或用户级配置，请核实生效的源。不要把凭据写进地址或 Git。首次联网同步会生成 `uv.lock`，团队确认后将它纳入 Git，后续可使用 `uv sync --locked`。Python 解释器下载不经过 PyPI 索引，内网环境建议预装 Python 3.12。
+项目在 [pyproject.toml](pyproject.toml) 中使用公司 Nexus 作为默认且唯一声明的 Python 包索引。PyPI 仓库根地址后追加了 `simple/`。HTTP 信任范围仅为 `192.168.6.207:8081`，请在可信内网使用。若有额外的 `UV_INDEX`、`UV_DEFAULT_INDEX` 或用户级配置，请核实生效的源。不要把凭据写进地址或 Git。仓库已包含 `uv.lock`，可使用 `uv sync --locked`。Python 解释器下载不经过 PyPI 索引，内网环境建议预装 Python 3.12。
 
 | 验证命令（均接在 `uv run python -m ui_compare` 后） | 检查项目 | 预期结果 |
 | --- | --- | --- |
@@ -23,9 +23,43 @@ uv run python -m ui_compare browser-demo --headless
 | `images old.png new.png` | 比较两张用户已脱敏 PNG | 只覆盖输入图片，尺寸差单独记录 |
 | `replay output/RUN_ID --threshold 25` | 用实际任务目录替换 RUN_ID | 在新目录中重算，原任务不变 |
 
-`browser-demo` 用 Playwright 路由提供保留域名下的测试页面，不访问实际业务系统。要执行带断言的真实 Edge 测试，设置环境变量 `UI_COMPARE_EDGE=1` 后运行 `uv run python -m unittest tests.test_browser.BrowserContractTests.test_real_edge -v`。默认测试只跑离线逻辑和浏览器模拟对象，跳过这一个用例。
+`browser-demo` 用 Playwright 路由提供保留域名下的测试页面，不访问实际业务系统。要执行带断言的真实 Edge 测试，设置环境变量 `UI_COMPARE_EDGE=1` 后运行 `uv run python -m unittest tests.test_browser.BrowserContractTests.test_real_edge -v`。默认测试跳过两项真实 Edge 测试。设置上述变量后运行完整测试集可同时检查手动和自动两条路径。若已安装 Node.js，可额外执行 `node tests/probe.cjs` 验证浏览器探测脚本。
 
-## 对接两台服务器
+## 自动发现与配对
+
+先用内置双层 iframe 验证自动流程。下面的命令忽略演示预设的 regions，自动生成两侧选择器后立即采集。
+
+```shell
+uv run python -m ui_compare browser-demo --auto
+```
+
+预期每侧发现 2 个子框架、1 个双向滚动区，自动扣除左侧 40 px 和顶部 100 px，正文变化框为 [100, 510, 40, 20]。也可以执行 `uv run python -m ui_compare discover --demo` 单独检查生成的配置。演示页由程序现场提供，演示地址仅适用于演示命令。
+
+### 接入真实业务
+
+复制 [examples/auto.json](examples/auto.json) 为 `scene.local.json`，修改 `before` 和 `after` 为新旧环境各自的入口（before 旧、after 新）。不要把登录凭据放在 URL 内。若有跨域子框架，先确认获准访问的来源，在 `allow` 中填写协议、主机和端口。有关联的敏感区域时，按下方 masks 约定配置。
+
+```shell
+# 可选。登录并打开对应页面后确认，只读取结构，不滚动、不截图
+uv run python -m ui_compare discover --config scene.local.json
+
+# 省略 regions 时每次都重新发现、生成配置并立即采集
+uv run python -m ui_compare capture scene.local.json
+
+# 复用此前审核过的映射。把 RUN_ID 替换为上次的任务目录名
+uv run python -m ui_compare capture output/RUN_ID/scene.auto.local.json
+```
+
+两种真实业务命令都可以附加 `--cdp-port 9222`。已有手写 regions 时默认保留。显式设置 `"regions": []` 仍只采集初始视口。使用 `capture scene.local.json --auto` 可忽略已有区域并重新发现，原文件不变。动态页面优先每次重新发现。
+
+- `discovery.json` 按侧列出主文档、子框架路径、状态、滚动方向、内容及可见尺寸、固定边界和候选编号。静态 iframe 也记录在清单中，只有实际溢出的滚动区会单独分块。未批准的来源只记录来源和状态，子树不展开。获得许可并更新 allow 后请重新发现。
+- `scene.auto.local.json` 可直接传给 capture。含入口路径、选择器、自动匹配依据及待确认项。输出时删除入口查询参数和片段，依赖这些信息的页面需要在登录后手动定位或复用原配置重新发现。文件仅供本地使用。
+- `pending` 列出隐藏、缺失或歧义区域。核实两侧编号后，可在生成的配置顶层增加 `"bindings": {"R002": "R005"}`，表示把旧版 R002 与新版 R005 配对。只接受待确认列表中未使用的编号。之后用该文件运行 capture，不加 --auto。仍有待确认项时报告标记为部分完成。
+- 先尝试唯一业务键、标签和框架上下文，再检查唯一的滚动类型和视口尺寸。配对不按截图或 DOM 序号。选择器优先使用测试属性等标志，必要时使用单侧结构路径，页面重排后需复核。冻结边界依据贴边的 sticky/fixed 元素推断，复杂浮层需要人工核对。
+
+只扫描确认时已挂载且允许访问的文档和开放 Shadow DOM。页面根、具有实际溢出且 overflow 为 auto、scroll 或 overlay 的容器参与发现。未加载的懒加载页面、折叠后没有尺寸的节点、封闭 Shadow DOM 及完全自绘的滚动条可能无法识别。未获准框架仍会阻止实际截图。不要把配置范围完成视为全部业务数据覆盖。
+
+## 手动配置两台服务器
 
 1. 复制 [examples/scene.json](examples/scene.json) 为 `scene.local.json`，替换两个测试地址、必查区域、业务标志及敏感区域。只使用脱敏测试数据、只读账号和获准的调试方式。
 2. 运行 `uv run python -m ui_compare capture scene.local.json`。工具启动两个独立的持久 Edge 窗口，目录分别为 `.profiles/before` 和 `.profiles/after`。在这两个原始标签页中完成登录并进入相同记录。若登录会新开标签，请用下面的附加模式选择目标页。
@@ -61,6 +95,6 @@ uv run python -m ui_compare browser-demo --headless
 
 ## PoC 限制与现场验收
 
-本版统计各框架的候选滚动容器，实际只扫描配置的区域。父级裁剪会取交集并提示，不保证嵌套父级所有偏移组合都补扫。未知遮挡、固定区变化、字体渲染、虚拟行列复用仍需人工核对。单区域上限 1,200 万像素。RTL 横向滚动、旋转和缩放变换未支持。导航或框架树变化会终止任务，需待页面稳定再采集。尚未实现自动语义匹配、行键全量验证、MCP 和自动缺陷判定。
+本版扫描自动配对或手动指定的区域。父级裁剪会取交集并提示，不保证嵌套父级所有偏移组合都补扫。未知遮挡、固定区变化、字体渲染、虚拟行列复用仍需人工核对。单区域上限 1,200 万像素。RTL 横向滚动、旋转和缩放变换未支持。导航或框架树变化会终止任务，需待页面稳定再采集。尚未实现自动语义匹配、行键全量验证、MCP 和自动缺陷判定。
 
 建议先在 3 至 5 个代表页面各做 3 次同版比较，再植入颜色、细边框、按钮缺失、尺寸变化。核对四角、块间接缝、冻结列下方、跨域子框架和滚动恢复。记录误报、漏报、用时、磁盘占用及人工复核时间。实际通过与否以现场证据为准。
