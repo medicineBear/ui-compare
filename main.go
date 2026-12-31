@@ -10,16 +10,33 @@ import (
 	"strings"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"ui-compare/internal/edge"
 )
 
 //go:embed all:frontend/dist
 var frontend embed.FS
 
-func (o *offline) assets() http.Handler {
+type desktop struct {
+	offline *offline
+	edge    *edge.Manager
+}
+
+func newDesktop() *desktop {
+	return &desktop{offline: newOffline(), edge: edge.New()}
+}
+
+func (d *desktop) shutdown() {
+	d.edge.Shutdown()
+	d.offline.shutdown()
+}
+
+func (d *desktop) assets() http.Handler {
 	// Wails 在 WebView 内分发资源，不启动外部 HTTP 服务。
 	mux := http.NewServeMux()
 	mux.Handle("GET /api/scenarios", scenarioHandler(samples))
-	o.routes(mux)
+	d.offline.routes(mux)
+	mux.HandleFunc("GET /api/edge", d.edgeRequest)
+	mux.HandleFunc("POST /api/edge/{action}", d.edgeRequest)
 	mux.Handle("GET /", application.BundledAssetFileServer(frontend))
 	return mux
 }
@@ -32,7 +49,7 @@ func main() {
 		stop()
 		os.Exit(code)
 	}
-	tasks := newOffline()
+	tasks := newDesktop()
 	app := application.New(application.Options{
 		Name:         "UI Compare",
 		Assets:       application.AssetOptions{Handler: tasks.assets(), DisableLogging: true},

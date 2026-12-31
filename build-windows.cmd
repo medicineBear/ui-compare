@@ -18,7 +18,7 @@ go test -mod=readonly -count=1 -run TestDevProxyKeepsScenarioAPI . || goto fail
 echo [3/3] Building Windows x64...
 go build -mod=readonly -tags production -trimpath -ldflags="-s -w -H windowsgui" -o bin\UICompare.exe . || goto fail
 for %%F in (bin\UICompare.exe) do echo Built: "%%~fF" (%%~zF bytes)
-echo Verify preview, offline comparison and reports on Windows with WebView2 before distribution.
+echo Verify Edge binding, preview, offline comparison and reports on Windows with WebView2 before distribution.
 popd
 exit /b 0
 :fail

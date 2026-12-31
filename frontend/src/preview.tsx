@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Offline } from './offline'
+import { Edge } from './edge'
 
 type Target = { frames?: string[], selector?: string }
 type Region = Target & {
@@ -86,27 +87,34 @@ function Rules({ data }: { data: Scenario }) {
 export function App({ list }: { list: Scenario[] }) {
   const [data, select] = useState(list.find(s => s.scenario === 'orders-001') ?? list[0])
   const [json, setJSON] = useState(false)
-  const [offline, setOffline] = useState(false)
+  const [view, setView] = useState<'preview' | 'edge' | 'offline'>('preview')
   return <>
     <aside>
       <div className="brand"><Mark/>UI Compare</div>
       <nav aria-label="对比与场景">
-        <button className="offline-link" aria-current={offline ? 'page' : undefined} onClick={() => setOffline(true)}>
+        <button className="tool-link" aria-current={view === 'edge' ? 'page' : undefined} onClick={() => setView('edge')}>
+          <svg viewBox="0 0 20 20" width="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6">
+            <rect x="2" y="3" width="16" height="14" rx="2"/><path d="M2 8h16M9 3v5"/>
+          </svg>
+          <strong>Edge 标签页</strong>
+        </button>
+        <button className="tool-link" aria-current={view === 'offline' ? 'page' : undefined} onClick={() => setView('offline')}>
           <svg viewBox="0 0 20 20" width="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6">
             <path d="M10 1v18M7 4H3a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h4m6-12h4a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-4"/>
           </svg>
           <strong>离线对比</strong>
         </button>
         <h2>内置场景</h2>
-        {list.map(s => <button key={s.scenario} aria-current={!offline && s === data ? 'page' : undefined}
-            onClick={() => { setOffline(false); select(s) }}>
+        {list.map(s => <button key={s.scenario} aria-current={view === 'preview' && s === data ? 'page' : undefined}
+            onClick={() => { setView('preview'); select(s) }}>
           <strong>{titles[s.scenario] ?? s.scenario}</strong>
           <code>{s.scenario}</code>
         </button>)}
       </nav>
       <footer>本地处理，不上传文件<br/>不会访问样例中的网址</footer>
     </aside>
-    {offline ? <main className="offline"><Offline/></main> : <main>
+    {view === 'edge' ? <main className="edge"><Edge/></main> :
+      view === 'offline' ? <main className="offline"><Offline/></main> : <main>
       <header>
         <h1>场景预览</h1>
         <div className="switch" role="group" aria-label="显示方式">

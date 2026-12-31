@@ -4,6 +4,7 @@ import { test } from 'node:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { App, Preview } from '../src/preview'
 import { Offline, Outcome } from '../src/offline'
+import { TabList, reconcile, type EdgeState } from '../src/edge'
 
 const samples = ['auto', 'demo', 'scene'].map(name =>
   JSON.parse(readFileSync('../examples/' + name + '.json', 'utf8'))
@@ -60,4 +61,35 @@ test('部分结果与待复核证据不会显示成零变化通过', () => {
   assert.match(page, /部分完成/)
   assert.match(page, /没有共同可比像素/)
   assert.doesNotMatch(page, /变化 0 像素|<script>/)
+})
+
+const samePages: EdgeState = {
+  connected: true, managed: true, total: 3, skipped: { 空白页: 1 },
+  tabs: ['a', 'b'].map((key, n) => ({ key, number: n + 1, title: '同名订单', origin: 'https://orders.test' })),
+}
+
+test('同名同址标签按编号展示，绑定前可置前并区分方向', () => {
+  assert.match(renderToStaticMarkup(<App list={samples}/>), /Edge 标签页/)
+  const page = renderToStaticMarkup(<TabList state={samePages} pair={{ before: 'a', after: '' }}
+    select={() => {}} busy={false} run={() => {}}/>)
+  assert.equal(page.match(/同名订单/g)?.length, 2)
+  assert.match(page, /置前标签 1/)
+  assert.match(page, /置前标签 2/)
+  assert.match(page, /将标签 1 选为新版" disabled=""/)
+  assert.match(page, /disabled=""[^>]*>绑定标签页/)
+  assert.match(page, /空白页/)
+  assert.doesNotMatch(page, /<iframe|href=|<script/)
+})
+
+test('绑定后锁定方向，刷新重排保留选择，身份失效不按同址替换', () => {
+  const pair = { before: 'b', after: 'a' }
+  const bound = { ...samePages, bound: pair }
+  const page = renderToStaticMarkup(<TabList state={bound} pair={pair} select={() => {}} busy={false} run={() => {}}/>)
+  assert.match(page, /旧版 #2/)
+  assert.match(page, /新版 #1/)
+  assert.match(page, /解除绑定/)
+  assert.deepEqual(reconcile(pair, { ...samePages, tabs: [...samePages.tabs].reverse() }, false), pair)
+  assert.deepEqual(reconcile(pair, { ...samePages, tabs: [samePages.tabs[0]] }, false), { before: '', after: 'a' })
+  assert.deepEqual(reconcile(pair, samePages, true), { before: '', after: '' })
+  assert.deepEqual(reconcile({ before: '', after: '' }, bound, false), pair)
 })

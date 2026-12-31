@@ -11,8 +11,9 @@ import (
 )
 
 func TestDesktopOffline(t *testing.T) {
-	o := newOffline()
-	t.Cleanup(o.shutdown)
+	d := newDesktop()
+	t.Cleanup(d.shutdown)
+	o := d.offline
 	out := t.TempDir()
 	o.pick = func(field string) (string, error) {
 		if field == "output" {
@@ -22,7 +23,7 @@ func TestDesktopOffline(t *testing.T) {
 	}
 	var opened string
 	o.open = func(path string) error { opened = path; return nil }
-	h := o.assets()
+	h := d.assets()
 	api := func(suffix string, code int) taskState {
 		t.Helper()
 		method := "POST"

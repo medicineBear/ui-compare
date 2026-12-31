@@ -62,7 +62,8 @@ pre { background: #f5f7fa; white-space: pre-wrap; margin-top: 24px; padding: 20p
   dl > div { grid-template-columns: 116px 1fr }
 }
 
-nav .offline-link { display: flex; align-items: center; gap: 9px; margin-bottom: 24px }
+nav .tool-link { display: flex; align-items: center; gap: 9px }
+nav .tool-link + h2 { margin-top: 24px }
 .offline fieldset { border: 0; padding: 0; min-width: 0; margin-block: 8px 22px }
 .offline .sides { margin: 16px 0 10px }
 .offline .hint { margin: 18px 0 12px }
@@ -98,4 +99,45 @@ input, progress { accent-color: var(--blue) }
   .offline .switch button { padding-inline: 10px }
   .option { grid-template-columns: 88px 1fr }
   .simulation { gap: 16px }
+}
+
+.connect-edge { display: flex; gap: 32px; align-items: center; padding: 42px 0 }
+.connect-edge p { margin: 8px 0 18px; color: var(--muted); max-width: 32em; line-height: 1.8 }
+.connect-edge svg { flex: none }
+.edge summary { cursor: pointer; color: var(--blue); width: fit-content }
+.attach { border-top: 1px solid var(--line); padding-top: 20px }
+.attach > label { display: flex; align-items: center; gap: 6px; margin: 14px 0 }
+.attach .threshold { flex-wrap: wrap }
+.edge .secondary { font-size: 13px; padding: 6px 12px }
+.connection-status, .connection-status span, .edge-tools > div, .pair { display: flex; gap: 10px; align-items: center; font-size: 13px }
+.connection-status span { color: #137368; gap: 6px; margin-right: 6px }
+.connection-status .dot { background: #139684 }
+.edge-tools { margin-top: 22px }
+.edge-tools + .hint { margin: 8px 0 16px }
+.tabs { table-layout: fixed; width: 100%; border-spacing: 0; font-size: 13px }
+.tabs th { background: #f5f7fa; font-weight: 500; color: var(--muted); padding: 8px 0 }
+.tabs th:first-child { text-align: left; padding-left: 14px }
+.tabs th:not(:first-child) { width: 70px }
+.tabs td { text-align: center; border-bottom: 1px solid var(--line); padding: 0 }
+.tabs td:first-child { display: flex; gap: 12px; padding: 12px 14px; align-items: baseline; text-align: left; overflow-wrap: anywhere }
+.tabs code { display: block; font-size: 12px; color: var(--muted) }
+.tab-number { color: var(--muted); font-variant-numeric: tabular-nums; flex: none }
+.tabs label { display: grid; place-items: center; min-height: 62px }
+.tabs input { width: 17px; height: 17px; cursor: pointer }
+.tabs input:disabled { cursor: default }
+.tabs .picked { background: #eef4ff; border-left: none }
+.tabs .picked.after { background: #e9f8f5 }
+.tabs .after input { accent-color: #137368 }
+.tabs button, .pair button { color: var(--blue); padding: 7px }
+.tabs button:hover, .pair button:hover { text-decoration: underline }
+.no-tabs { margin-top: 20px; background: #f5f7fa; padding: 24px 18px; color: var(--muted) }
+.diagnostic { margin-block: 16px; font-size: 13px; line-height: 1.9; color: var(--muted) }
+.selection { position: sticky; bottom: 0; border-top: 1px solid var(--line); padding: 16px 0; background: #fff }
+.selection .hint { margin-top: 7px }
+.selection .warning { margin: 0 0 10px }
+.pair { color: #17263d; gap: 18px }
+@media (max-width: 880px) {
+  .connect-edge { gap: 20px }
+  .connect-edge svg { width: 106px }
+  .tabs th:not(:first-child) { width: 58px }
 }

@@ -10,7 +10,7 @@ import (
 
 func TestEmbeddedAssets(t *testing.T) {
 	t.Setenv("FRONTEND_DEVSERVER_URL", "")
-	handler := newOffline().assets()
+	handler := newDesktop().assets()
 	index := httptest.NewRecorder()
 	handler.ServeHTTP(index, httptest.NewRequest("GET", "/", nil))
 	if index.Code != 200 {
@@ -31,6 +31,7 @@ func TestEmbeddedAssets(t *testing.T) {
 		{"GET", script[1], 200, "/api/scenarios"},
 		{"GET", style[1], 200, ".sides"},
 		{"GET", "/api/scenarios", 200, "edge-nested-frame"},
+		{"GET", "/api/edge", 200, `"connected":false`},
 		{"POST", "/api/scenarios", 405, ""},
 		{"GET", "/examples/scene.json", 404, ""},
 		{"GET", "/examples/orders/after.html", 404, ""},

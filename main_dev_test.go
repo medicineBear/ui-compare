@@ -16,7 +16,7 @@ func TestDevProxyKeepsScenarioAPI(t *testing.T) {
 	t.Cleanup(vite.Close)
 	t.Setenv("FRONTEND_DEVSERVER_URL", vite.URL)
 
-	handler := newOffline().assets()
+	handler := newDesktop().assets()
 
 	api := httptest.NewRecorder()
 	handler.ServeHTTP(api, httptest.NewRequest(http.MethodGet, "/api/scenarios", nil))
@@ -31,6 +31,12 @@ func TestDevProxyKeepsScenarioAPI(t *testing.T) {
 	handler.ServeHTTP(state, httptest.NewRequest(http.MethodGet, "/api/offline", nil))
 	if state.Code != 200 || !strings.Contains(state.Body.String(), `"running":false`) {
 		t.Fatal("offline task API was proxied to the frontend dev server")
+	}
+
+	edgeState := httptest.NewRecorder()
+	handler.ServeHTTP(edgeState, httptest.NewRequest(http.MethodGet, "/api/edge", nil))
+	if edgeState.Code != 200 || !strings.Contains(edgeState.Body.String(), `"connected":false`) {
+		t.Fatal("Edge API was proxied to the frontend dev server")
 	}
 
 	page := httptest.NewRecorder()
