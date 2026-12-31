@@ -6,6 +6,7 @@ import time
 from pathlib import Path
 from queue import Empty, SimpleQueue
 from threading import Event, Thread
+from urllib.parse import urlsplit
 
 from playwright.sync_api import Error as BrowserError
 from playwright.sync_api import sync_playwright
@@ -29,6 +30,7 @@ from .frame_scope import FrameScope
 from .preview import confirmed_history, precheck, record_preview
 from .progress import Cancelled, listening, update
 from .session import ready
+from .tab_monitor import TabMonitor, target_counts
 
 
 def data_dir():
@@ -61,16 +63,63 @@ def sources(pages):
     return sorted(extra), inline, notices
 
 
+def tab_origin(url):
+    """诊断仅返回固定分类，不包含地址、标题或登录参数。"""
+    if not url or url.startswith(("about:blank", "about:srcdoc")):
+        return None, "地址为空或空白页"
+    try:
+        return site_name(origin(url)), ""
+    except StopRun:
+        try:
+            parsed = urlsplit(url)
+        except ValueError:
+            return None, "地址格式无效"
+        if parsed.scheme in ("edge", "chrome", "edge-extension", "chrome-extension"):
+            return None, "浏览器内部页或扩展页"
+        if parsed.scheme in ("chrome-error", "edge-error"):
+            return None, "浏览器错误页"
+        if parsed.scheme not in ("http", "https"):
+            return None, "非 HTTP(S) 页面"
+        if parsed.username is not None or parsed.password is not None:
+            return None, "地址含账号或密码"
+        return None, "地址格式无效"
+
+
+def pump_tabs(context, delay):
+    # 由任一存活页面驱动同步事件队列。首个标签页关闭时，继续尝试其他页。
+    for page in context.pages:
+        if page.is_closed():
+            continue
+        try:
+            page.wait_for_timeout(delay)
+            return
+        except BrowserError:
+            continue
+    try:
+        context.wait_for_event("page", timeout=delay)
+    except BrowserError:
+        pass
+
+
 class Desk:
     def __init__(self, root):
         self.root = root
         self.context = None
+        self.monitor = None
         self.tabs = {}
+        self.tab_summary = ""
+        self.tab_details = ""
         self.pending = None
 
+    def live_pages(self):
+        if self.monitor:
+            return self.monitor.pages()
+        return list(self.context.pages)
+
     def open(self, pw):
-        if self.context and self.context.pages:
-            self.context.pages[0].bring_to_front()
+        existing = self.live_pages() if self.context else []
+        if existing:
+            existing[0].bring_to_front()
         else:
             try:
                 self.context = pw.chromium.launch_persistent_context(
@@ -85,34 +134,110 @@ class Desk:
                     "无法启动 Edge。请检查本机 Edge、专用目录占用及公司浏览器策略。"
                 ) from None
             self.context.set_default_timeout(5000)
+            self.monitor = TabMonitor(self.context)
         return self.refresh()
 
     def refresh(self):
         self.pending = None
-        if not self.context or not self.context.pages:
+        if not self.context:
             raise StopRun("请先打开专用 Edge 窗口")
-        # 同步事件队列，避免读到用户刚刚关闭的标签页。
-        self.context.pages[0].wait_for_timeout(20)
-        self.tabs = {}
-        labels = []
-        for page in list(self.context.pages):
-            url = page.url
-            try:
-                host = site_name(origin(url))
-            except (StopRun, ValueError):
-                continue
-            try:
-                title = " ".join(page.title().split())[:80]
-            except BrowserError:
-                # 标题暂时不可读时，仍允许用户根据来源定位。
-                title = ""
-            if page.is_closed() or page.url != url:
-                continue
-            token = str(id(page))
-            self.tabs[token] = (page, url)
-            labels.append(
-                (token, f"{len(labels) + 1}   {title or '未命名页面'}    ·    {host}")
+        titles = {}
+        deadline = time.monotonic() + 2
+        # 至少同步两轮。地址变化、空白过渡页或不足两页时延长等待。
+        previous = None
+        for attempt, delay in enumerate((40, 180, 350, 550), 1):
+            pump_tabs(self.context, delay)
+            for page in self.live_pages():
+                key = (page, page.url)
+                if key in titles or page.is_closed() or not tab_origin(page.url)[0]:
+                    continue
+                if time.monotonic() >= deadline:
+                    break
+                try:
+                    title = page.locator(":root").first.evaluate(
+                        "e => e.ownerDocument.title", timeout=350
+                    )
+                    if isinstance(title, str) and page.url == key[1]:
+                        titles[key] = " ".join(title.split())[:80]
+                except BrowserError:
+                    # 页面繁忙时标题可暂缺，不影响选择。
+                    pass
+            current = tuple(
+                (page, page.url) for page in self.live_pages() if not page.is_closed()
             )
+            transient = any(
+                not url or url.startswith("about:blank") for _, url in current
+            )
+            if (
+                current == previous
+                and not transient
+                and sum(bool(tab_origin(url)[0]) for _, url in current) >= 2
+            ):
+                break
+            previous = current
+
+        # 标题读取会推进浏览器事件。最终按最新地址整体建立列表，避免漏掉跳转中的标签。
+        pages = self.live_pages()
+        cdp = None
+        if self.monitor:
+            cdp = target_counts(self.context, pages, tab_origin)
+            pages = self.live_pages()
+            if cdp and cdp[1] > sum(bool(tab_origin(p.url)[0]) for p in pages):
+                # Edge 已发现新网页时留出 Playwright 派发 page 事件的时间。
+                for delay in (250, 500):
+                    pump_tabs(self.context, delay)
+                    pages = self.live_pages()
+                    if sum(bool(tab_origin(p.url)[0]) for p in pages) >= cdp[1]:
+                        break
+                cdp = target_counts(self.context, pages, tab_origin)
+                pages = self.live_pages()
+            self.monitor.changed = False
+        tabs, labels, details = {}, [], []
+        for index, page in enumerate(pages, 1):
+            url = page.url
+            host, reason = tab_origin(url)
+            if page.is_closed():
+                reason = "已关闭"
+            elif host:
+                token = str(id(page))
+                tabs[token] = (page, url)
+                row = len(labels) + 1
+                title = titles.get((page, url), "")
+                labels.append(
+                    (token, f"{row}   {title or '未命名页面'}    ·    {host}")
+                )
+                reason = f"可选 · 列表第 {row} 行" + ("" if title else "（无标题）")
+            details.append(f"标签 {index}　{reason}")
+        self.tabs = tabs
+        self.tab_summary = (
+            f"专用 Edge 返回 {len(pages)} 个标签页，可选 {len(labels)} 个"
+        )
+        checks = []
+        if self.monitor:
+            checks.append(self.monitor.counts(pages))
+            if cdp is None:
+                checks.append("CDP 核对不可用，已使用专用窗口的列表和事件记录。")
+            else:
+                self.tab_summary += f" · CDP 可选网页 {cdp[1]} 个"
+                checks.append(
+                    f"CDP 同一会话共 {cdp[0]} 个页面，其中 HTTP(S) 可选网页 {cdp[1]} 个。"
+                )
+                if cdp[1] > len(labels):
+                    checks.append(
+                        "Edge 仍有网页未绑定。请切换到缺失的标签页，使其恢复活动，再刷新列表。"
+                    )
+        self.tab_details = "\n".join(
+            [
+                self.tab_summary + f"（扫描 {attempt} 轮）",
+                *checks,
+                *details,
+                "",
+                "序号按工具收到的顺序排列，可能与标签栏顺序不同。",
+                "支持在专用 Edge 中按 Ctrl+T 新建标签页。诊断不会重载页面。",
+            ]
+        )
+        if not pages:
+            raise StopRun("专用 Edge 未返回任何标签页，请点击「打开 Edge」重新连接。")
         return labels
 
     def selected(self, key):
@@ -268,6 +393,15 @@ class Desk:
             return self.refresh(), keys
         if command == "refresh":
             return self.refresh()
+        if command == "new_tab":
+            if not self.context:
+                raise StopRun("请先打开专用 Edge 窗口")
+            page = self.context.new_page()
+            page.bring_to_front()
+            return
+        if command == "tab_check":
+            items = self.refresh()
+            return items, self.tab_details
         if command == "focus":
             self.selected(*args).bring_to_front()
         elif command == "diagnose":
@@ -311,9 +445,23 @@ class Worker(Thread):
                     except Empty:
                         # 持续处理新标签页和关闭事件，不跨线程访问 Playwright。
                         ctx = self.desk.context
-                        if ctx and ctx.pages:
+                        if ctx:
                             try:
-                                ctx.pages[0].wait_for_timeout(5)
+                                if ctx.pages:
+                                    pump_tabs(ctx, 5)
+                                monitor = self.desk.monitor
+                                if (
+                                    monitor
+                                    and monitor.changed
+                                    and not self.desk.pending
+                                ):
+                                    monitor.changed = False
+                                    self.events.put(
+                                        (
+                                            "tab_summary",
+                                            "检测到标签页变化，点击「刷新标签页」更新列表。",
+                                        )
+                                    )
                             except BrowserError:
                                 pass
                         continue
@@ -322,6 +470,8 @@ class Worker(Thread):
                     try:
                         with listening(self.progress):
                             result = self.desk.execute(pw, command, args)
+                        if command in ("refresh", "open", "demo", "tab_check"):
+                            self.events.put(("tab_summary", self.desk.tab_summary))
                         self.events.put((command, result))
                         del result
                     except dialog.DialogMismatch as exc:

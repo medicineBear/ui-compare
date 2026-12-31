@@ -40,11 +40,68 @@ class DesktopTests(unittest.TestCase):
             self.desk.prepare(*self.keys, "auto")
 
     def test_refresh_keeps_tab_when_title_is_unavailable(self):
-        self.pages[1].title.side_effect = workbench.BrowserError("navigation")
+        self.pages[
+            1
+        ].locator.return_value.first.evaluate.side_effect = workbench.BrowserError(
+            "navigation"
+        )
         items = self.desk.refresh()
         self.assertEqual([key for key, _ in items], self.keys)
         self.assertIn("未命名页面", items[1][1])
         self.assertIs(self.desk.selected(items[1][0]), self.pages[1])
+
+    def test_delayed_tab_and_redirect(self):
+        first, second = self.pages
+        self.desk.context.pages = [first]
+        second.url = "about:blank"
+
+        def receive(delay):
+            if delay == 180:
+                self.desk.context.pages.append(second)
+            elif delay == 350:
+                second.url = "https://login.test/start"
+
+        def redirect(*args, **kwargs):
+            second.url = "https://orders.test/items?secret=123"
+            return "登录中"
+
+        first.wait_for_timeout.side_effect = receive
+        second.locator.return_value.first.evaluate.side_effect = redirect
+        items = self.desk.refresh()
+        self.assertEqual([key for key, _ in items], self.keys)
+        self.assertNotIn("login.test", str(items))
+        self.assertIs(self.desk.selected(self.keys[1]), second)
+
+    def test_closed_first_page_does_not_block_new_tabs(self):
+        self.pages[0].wait_for_timeout.side_effect = workbench.BrowserError("closed")
+        self.pages[0].is_closed.return_value = True
+        self.assertEqual([k for k, _ in self.desk.refresh()], self.keys[1:])
+        self.pages[1].wait_for_timeout.assert_called()
+
+    def test_tab_diagnostics_redact_and_classify(self):
+        self.desk.context.pages = [
+            *self.pages,
+            mock_page("edge://newtab/"),
+            mock_page("about:blank"),
+            mock_page("https://alice:secret@customer.test/private"),
+            mock_page("file:///secret"),
+        ]
+        self.pages[0].locator.return_value.first.evaluate.return_value = "客户订单"
+        items, text = self.desk.execute(None, "tab_check", ())
+        self.assertEqual(len(items), 2)
+        self.assertIn("返回 6 个标签页，可选 2 个", text)
+        for reason in ("内部页", "空白页", "账号或密码", "非 HTTP"):
+            self.assertIn(reason, text)
+        for word in ("secret", "alice", "customer", "客户订单", "orders.test"):
+            self.assertNotIn(word, text)
+
+    def test_new_tab_in_existing_context(self):
+        page = mock_page("about:blank")
+        self.desk.context.new_page.return_value = page
+        self.desk.execute(None, "new_tab", ())
+        self.desk.context.new_page.assert_called_once_with()
+        page.bring_to_front.assert_called_once()
+        page.goto.assert_not_called()
 
     def test_new_origin_after_confirmation(self):
         self.pages[0].frames.append(

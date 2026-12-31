@@ -654,14 +654,19 @@ class Window(QMainWindow):
         bar.addWidget(self.demo)
         bar.addWidget(self.launch)
         bar.addWidget(self.refresh)
-        edge.addWidget(
-            label(
-                "在专用窗口中打开两个网页，登录并调整到要比较的画面，然后刷新标签页。",
-                "hint",
-            )
+        self.tab_summary = label(
+            "在专用 Edge 中打开两个业务网页，登录后刷新标签页。", "hint"
         )
+        self.tab_summary.setWordWrap(True)
+        edge.addWidget(self.tab_summary)
         pages = panel(main)
-        pages.addWidget(label("02    选择对比页面", "section"))
+        list_heading = row(pages)
+        list_heading.addWidget(label("02    选择对比页面", "section"))
+        list_heading.addStretch()
+        self.new_tab = button("新建标签页", lambda: self.send("new_tab"))
+        self.tab_check = button("标签页诊断", lambda: self.send("tab_check"))
+        list_heading.addWidget(self.new_tab)
+        list_heading.addWidget(self.tab_check)
         self.pair = (None, None)
         self.names = {}
         self.choices = {}
@@ -790,6 +795,8 @@ class Window(QMainWindow):
             self.launch,
             self.demo,
             self.refresh,
+            self.new_tab,
+            self.tab_check,
             self.scope,
             self.time_mode,
             self.mask_button,
@@ -849,6 +856,8 @@ class Window(QMainWindow):
                 "open": "正在打开 Edge…",
                 "demo": "正在打开本地订单演示页…",
                 "refresh": "正在读取标签页…",
+                "new_tab": "正在专用 Edge 中新建标签页…",
+                "tab_check": "正在检查专用 Edge 标签页…",
                 "focus": "正在定位…",
                 "prepare": "正在核对页面…",
                 "diagnose": "正在检查两侧弹窗…",
@@ -1019,6 +1028,9 @@ class Window(QMainWindow):
                 kind, value = self.worker.events.get_nowait()
             except Empty:
                 return
+            if kind == "tab_summary":
+                self.tab_summary.setText(value)
+                continue
             if kind == "progress":
                 text, number = value
                 if not self.worker.cancel.is_set():
@@ -1029,6 +1041,21 @@ class Window(QMainWindow):
             self.busy = False
             if kind in ("open", "refresh"):
                 self.tabs(value)
+            elif kind == "new_tab":
+                self.status.setText(
+                    "请在新标签页输入业务地址，完成登录后点击「刷新标签页」。"
+                )
+            elif kind == "tab_check":
+                items, details = value
+                self.tabs(items)
+                msg = QMessageBox(self)
+                msg.setWindowTitle("标签页诊断")
+                msg.setTextFormat(Qt.TextFormat.PlainText)
+                msg.setText(details)
+                msg.setTextInteractionFlags(
+                    Qt.TextInteractionFlag.TextSelectableByMouse
+                )
+                msg.exec()
             elif kind == "demo":
                 items, keys = value
                 self.tabs(items, keys)

@@ -239,6 +239,37 @@ class TabPickerTests(unittest.TestCase):
             self.assertEqual(MaskDialog(second).names.count(), 0)
             self.assertFalse(editor.update_button.isEnabled())
 
+    def test_tab_diagnosis_and_new_tab_keep_selection(self):
+        with (
+            patch.dict(os.environ, {"QT_QPA_PLATFORM": "offscreen"}),
+            TemporaryDirectory() as root,
+        ):
+            from ui_compare.desktop import QApplication, QMessageBox, Window, Worker
+
+            app = QApplication.instance() or QApplication([])
+            worker = Worker(Path(root))
+            window = Window(worker)
+            self.addCleanup(window.deleteLater)
+            items = [("a", "订单"), ("b", "订单")]
+            window.tabs(items, ("a", "b"))
+            window.new_tab.click()
+            self.assertEqual(worker.requests.get_nowait(), ("new_tab", ()))
+            worker.events.put(("new_tab", None))
+            window.receive()
+            window.tab_check.click()
+            self.assertEqual(worker.requests.get_nowait(), ("tab_check", ()))
+            summary = "专用 Edge 返回 3 个标签页，可选 2 个"
+            worker.events.put(("tab_summary", summary))
+            worker.events.put(("tab_check", (items[::-1], "标签 3  空白页")))
+            with patch.object(
+                QMessageBox, "exec", lambda box: self.assertIn("空白页", box.text())
+            ):
+                window.receive()
+            app.processEvents()
+            self.assertEqual(window.tab_summary.text(), summary)
+            self.assertEqual(window.pair, ("a", "b"))
+            self.assertTrue(window.start.isEnabled())
+
     def test_diagnose_and_switch_to_manual(self):
         with (
             patch.dict(os.environ, {"QT_QPA_PLATFORM": "offscreen"}),
