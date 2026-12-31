@@ -43,6 +43,33 @@ def fixed_summary(info):
     )
 
 
+def capture_summary(info):
+    attempts = info.get("attempts", [])
+    if not attempts or (len(attempts) == 1 and attempts[0]["reason"] == "完成"):
+        return ""
+
+    def describe(meta):
+        w, h = meta["window"]
+        sw, sh = meta["size"]
+        x, y = meta["bounds"][:2]
+        gx, gy = meta["gutter"]
+        return f"可视 {w}×{h}，内容 {sw}×{sh}，原点 ({x}, {y})，滚动条占位 {gx}/{gy} px"
+
+    selected = info["selectedAttempt"]
+    lines = [
+        "<details><summary>采集诊断 · 重试 "
+        f"{len(attempts) - 1} 次 · 采用第 {int(selected)} 轮</summary><ol>"
+    ]
+    for item in attempts:
+        before, after = item["before"], item["after"]
+        lines.append(
+            f"<li>{escape(item['reason'])} · {int(item['tiles'])} 块 · "
+            f"冲突 {int(item['conflicts']):,} px<br>开始 {escape(describe(before))}"
+            f"<br>结束 {escape(describe(after))}</li>"
+        )
+    return "".join(lines) + "</ol></details>"
+
+
 def precheck_html(history):
     checks = history["checks"]
     override = history["decision"] == "continueWithWarnings"
@@ -108,8 +135,27 @@ def render(path, result):
             "<small>红色标出差异，灰色表示不可比。点击图片查看原尺寸。"
             "只比较已配置的范围，视口和分块可能包含同一变化。坐标以各区域左上角为原点。</small>"
         )
+    manual = {
+        f"Manual-{left}-{right}": f"手动配对 · 旧版 {left} ↔ 新版 {right}"
+        for left, right in result.get("manualPairs", {}).items()
+    }
+    if manual:
+        html.append(
+            f'<p>手动配对 {len(manual)} 对　<a href="pairings.json">查看配对记录</a></p>'
+        )
     if result.get("precheck"):
         html.append(precheck_html(result["precheck"]))
+    skipped = result.get("skippedFrames", {})
+    if any(skipped.values()):
+        html.append(
+            "<details><summary>已跳过的 iframe（不计入滚动截图覆盖率）</summary><ul>"
+        )
+        for side, title in (("before", "旧版"), ("after", "新版")):
+            for item in skipped.get(side, []):
+                html.append(
+                    f"<li>{title}第 {int(item['index'])} 个 iframe · {escape(item['reason'])}</li>"
+                )
+        html.append("</ul></details>")
     if result.get("scrollCoverage"):
         progress = []
         for side, title in (("before", "旧版"), ("after", "新版")):
@@ -180,7 +226,7 @@ def render(path, result):
                 f"<section><h2>{category}　{side} {escape(single['id'])}</h2>"
                 f"<p>{w} × {h}　{info['tiles']} 块　覆盖 {pct(info['coverage'])}　排除 {info['excluded']:,} px</p>"
             )
-            html.append(fixed_summary(info))
+            html.append(fixed_summary(info) + capture_summary(info))
             for reason in row["issues"]:
                 html.append(f'<p class="warn">{escape(reason)}</p>')
             html.append(
@@ -191,7 +237,9 @@ def render(path, result):
         summary = "不可比" if count is None else f"{count:,} 个差异像素"
         if row["layout"]:
             summary += "　尺寸、边界或固定区域有变化"
-        html.append(f"<section><h2>{escape(row['key'])}　<small>{summary}</small></h2>")
+        html.append(
+            f"<section><h2>{escape(manual.get(row['key'], row['key']))}　<small>{summary}</small></h2>"
+        )
         for reason in row["issues"]:
             html.append(f'<div class="warn">{escape(reason)}</div>')
         html.append("<article>")
@@ -205,7 +253,7 @@ def render(path, result):
                         f"<p>{w} × {h}　{info['tiles']} 块<br>覆盖 {pct(info['coverage'])}"
                         f"　可比 {pct(info['comparable'])}　排除 {info['excluded']:,} px</p>"
                     )
-                    html.append(fixed_summary(info))
+                    html.append(fixed_summary(info) + capture_summary(info))
                 else:
                     html.append(
                         f"<p>共同可比 {row['comparablePixels']:,} px<br>{len(row['boxes'])} 个差异框</p>"

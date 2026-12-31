@@ -59,8 +59,11 @@
     const s=getComputedStyle(e);
     const visible=!!(w && h && e.getClientRects().length &&
       s.visibility!=='hidden' && s.visibility!=='collapse');
-    if (isFrame) frames.push({...identity(e),selector:anchor(e),visible});
     if (s.position==='sticky' || s.position==='fixed') sticky.push(e);
+    if (isFrame) {
+      frames.push({...identity(e),selector:anchor(e),visible});
+      continue;
+    }
     const permits = v => /^(auto|scroll|overlay)$/.test(v) ||
       (isRoot && v!=='hidden' && v!=='clip');
     const axes=(sw>w && permits(s.overflowX) ? 'x' : '')+

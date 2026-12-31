@@ -25,6 +25,7 @@ from .browser import (
 from .compare import compare
 from .core import SIDES, new_run, save_json
 from .discovery import discover
+from .frame_scope import FrameScope
 from .preview import confirmed_history, precheck, record_preview
 from .progress import Cancelled, listening, update
 from .session import ready
@@ -40,7 +41,10 @@ def sources(pages):
     extra, inline, notices = set(), set(), []
     for side, page in zip(SIDES, pages):
         main = origin(page.url)
-        for index, frame in enumerate(page.frames):
+        scope = FrameScope(page)
+        for index, frame in enumerate(scope.frames):
+            if frame in scope.skipped:
+                continue
             try:
                 source = frame_source(frame)
             except StopRun as exc:
@@ -95,7 +99,7 @@ class Desk:
             url = page.url
             try:
                 host = site_name(origin(url))
-            except StopRun, ValueError:
+            except (StopRun, ValueError):
                 continue
             try:
                 title = " ".join(page.title().split())[:80]
@@ -230,6 +234,24 @@ class Desk:
         )
 
     def execute(self, pw, command, args):
+        if command == "pair":
+            from .pairing import recompute
+
+            source, destination, pairs = args
+            try:
+                result = recompute(source, destination, pairs)
+            except FileExistsError:
+                raise StopRun("报告目录已存在，请更换目录名。") from None
+            except (OSError, ValueError, KeyError, TypeError):
+                raise StopRun(
+                    "离线重算失败，请检查原报告分块、配对关系和保存目录。"
+                ) from None
+            status = (
+                "partial"
+                if result["status"] == "partial"
+                else result["comparisonStatus"]
+            )
+            return destination / "report.html", status, result["verdict"], len(pairs)
         if command == "open":
             return self.open(pw)
         if command == "demo":
@@ -305,7 +327,7 @@ class Worker(Thread):
                     except dialog.DialogMismatch as exc:
                         try:
                             details = self.desk.execute(pw, "diagnose", args[:2])
-                        except StopRun, BrowserError:
+                        except (StopRun, BrowserError):
                             details = "页面已变化，请刷新标签页后重新诊断。"
                         self.events.put(
                             ("dialog_mismatch", str(exc) + "\n\n" + details)

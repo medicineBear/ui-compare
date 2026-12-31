@@ -5,6 +5,8 @@ from urllib.parse import parse_qsl, urlsplit
 
 from playwright.sync_api import Error as BrowserError
 
+from .frame_scope import FrameScope
+
 
 def same_target(actual, expected):
     """保留业务查询参数和哈希路由，允许登录后追加无关参数。"""
@@ -37,7 +39,8 @@ def ready(page, target):
         if not same_target(page.url, target):
             return False
         return not any(
-            f.locator('input[type="password"]:visible').count() for f in page.frames
+            f.locator('input[type="password"]:visible').count()
+            for f in FrameScope(page).active
         )
     except BrowserError:
         return False

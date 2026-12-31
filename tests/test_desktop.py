@@ -8,6 +8,32 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 
+class DesktopCommandTests(unittest.TestCase):
+    def test_launch_with_uv(self):
+        from ui_compare import __main__ as cli
+
+        with (
+            patch.object(cli, "find_spec", return_value=None),
+            patch.object(cli.subprocess, "call", return_value=0) as run,
+            patch.object(cli, "new_run") as new_run,
+        ):
+            self.assertEqual(cli.main(["desktop"]), 0)
+            new_run.assert_not_called()
+            self.assertEqual(
+                run.call_args.args[0],
+                [
+                    "uv",
+                    "run",
+                    "--locked",
+                    "--with-requirements",
+                    "requirements-desktop.txt",
+                    "python",
+                    "-m",
+                    "ui_compare.desktop",
+                ],
+            )
+
+
 @unittest.skipUnless(find_spec("PySide6"), "需要 PySide6 桌面依赖")
 class TabPickerTests(unittest.TestCase):
     def test_click_rows_refresh_and_compare(self):

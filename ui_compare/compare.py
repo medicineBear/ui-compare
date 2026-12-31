@@ -8,6 +8,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from .core import SIDES, assemble_pixels, save_json
+from .pairing import apply_pairs
 from .report import render
 
 try:
@@ -121,6 +122,9 @@ def compare_region(path, index, key, entries, threshold):
             "conflicts": conflicts,
             "image": f"diff/{index}-{side}.png",
         }
+        if entry.get("attempts"):
+            info["attempts"] = entry["attempts"]
+            info["selectedAttempt"] = entry["selectedAttempt"]
         if fixed:
             info["fixedCoverage"] = fixed
             info["insets"] = entry["insets"]
@@ -195,6 +199,7 @@ def compare(path, threshold=12, started=None):
         raise ValueError("快照场景或显示环境不一致")
     if old.get("ignoreTime", "off") != new.get("ignoreTime", "off"):
         raise ValueError("两侧时间处理方式不同")
+    pairs = apply_pairs(path, snapshots)
     keys = list(dict.fromkeys([*old["regions"], *new["regions"]]))
     if not keys:
         errors.append("无可用区域")
@@ -237,6 +242,7 @@ def compare(path, threshold=12, started=None):
         coverage[side] = {"planned": len(planned), "full": full}
     result = {
         "run": path.name,
+        "manualPairs": pairs,
         "scrollCoverage": coverage,
         "scenario": old["scenario"],
         "threshold": threshold,
@@ -262,6 +268,9 @@ def compare(path, threshold=12, started=None):
         "errors": errors,
         "regions": rows,
         "inventory": {s: snap["inventory"] for s, snap in snapshots.items()},
+        "skippedFrames": {
+            s: snap.get("skippedFrames", []) for s, snap in snapshots.items()
+        },
     }
     log = path / "precheck.json"
     if log.is_file() and not log.is_symlink():
@@ -275,11 +284,14 @@ def compare(path, threshold=12, started=None):
 
 def replay(source, target):
     # 手动选区记录与原始任务绑定，重放时保留原确认信息。
-    log = source / "precheck.json"
-    if log.is_symlink():
-        raise ValueError("不接受预检查记录链接")
-    if log.is_file():
-        shutil.copyfile(log, target / "precheck.json")
+    from .progress import update
+
+    for name in ("precheck.json", "pairings.json"):
+        log = source / name
+        if log.is_symlink():
+            raise ValueError("不接受记录文件链接")
+        if log.is_file():
+            shutil.copyfile(log, target / name)
     # 只导入清单引用的 PNG，拒绝外部路径和符号链接。
     for side in SIDES:
         base = source / side
@@ -289,6 +301,7 @@ def replay(source, target):
         snap = json.loads(file.read_text(encoding="utf-8"))
         for entry in snap["regions"].values():
             for t in entry["tiles"]:
+                update()
                 f = base / t["file"]
                 if f.is_symlink() or f.name != t["file"] or f.suffix != ".png":
                     raise ValueError("无效分块路径")

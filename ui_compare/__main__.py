@@ -1,8 +1,10 @@
 """python -m ui_compare"""
 
 import argparse
+import subprocess
 import sys
 import time
+from importlib.util import find_spec
 from pathlib import Path
 
 from PIL import Image
@@ -63,11 +65,41 @@ def parser():
     for command in sub.choices.values():
         command.add_argument("--output", default="output", type=Path)
         command.add_argument("--threshold", type=int, default=12)
+    desktop = sub.add_parser("desktop", help="启动桌面对比工具")
+    desktop.add_argument("--self-test", action="store_true", help="执行桌面自检后退出")
     return cli
+
+
+def launch_desktop(self_test):
+    options = ["--self-test"] if self_test else []
+    if find_spec("PySide6") is not None:
+        from .desktop import main as desktop_main
+
+        return desktop_main(options)
+
+    # 桌面依赖单独加载，保留 CLI 的轻量环境和项目的 Nexus 配置。
+    command = [
+        "uv",
+        "run",
+        "--locked",
+        "--with-requirements",
+        "requirements-desktop.txt",
+        "python",
+        "-m",
+        "ui_compare.desktop",
+        *options,
+    ]
+    try:
+        return subprocess.call(command, cwd=Path(__file__).resolve().parents[1])
+    except FileNotFoundError:
+        print("未找到 uv，请安装 uv 或在当前环境安装桌面依赖。", file=sys.stderr)
+        return 1
 
 
 def main(argv=None):
     args = parser().parse_args(argv)
+    if args.cmd == "desktop":
+        return launch_desktop(args.self_test)
     path = new_run(args.output)
     started = time.monotonic()
     print("任务目录", path.resolve(), flush=True)

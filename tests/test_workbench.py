@@ -117,6 +117,64 @@ class DesktopTests(unittest.TestCase):
         with self.assertRaisesRegex(browser.StopRun, "新版第 1 个 iframe 未获准"):
             self.desk.capture()
 
+    def test_empty_sixth_iframe_recovers_and_rechecks_origin(self):
+        page = self.pages[0]
+        page.frames.extend(Mock(url="about:blank") for _ in range(5))
+        child = Mock(url="", page=page, parent_frame=page.main_frame)
+        child.is_detached.return_value = False
+        page.frames.append(child)
+        probe = child.locator.return_value.first.evaluate
+        probe.side_effect = [workbench.BrowserError("no context"), "about:blank"]
+        self.assertEqual(self.desk.prepare(*self.keys, "auto"), ("page", []))
+        self.assertEqual(probe.call_count, 2)
+        probe.side_effect = None
+        probe.return_value = "https://warehouse.test/path?token=secret"
+        with self.assertRaisesRegex(browser.StopRun, "旧版第 6 个 iframe 未获准"):
+            self.desk.capture()
+        _, notices = self.desk.prepare(*self.keys, "auto")
+        self.assertEqual(notices, ["https://warehouse.test"])
+        probe.return_value = "https://user:secret@warehouse.test/"
+        with self.assertRaisesRegex(browser.StopRun, "账号或密码"):
+            self.desk.prepare(*self.keys, "auto")
+
+    def test_empty_iframe_nested_discovery(self):
+        from tests.test_discovery import nested
+        from ui_compare.discovery import inspect_page
+
+        page = nested("https://orders.test/", ".grid")
+        child = page.frames[-1]
+        child.url = ""
+        child.locator.return_value.first.evaluate.return_value = "about:srcdoc"
+        frames, items, issues = inspect_page(page, {browser.origin(page.url)})
+        self.assertEqual(issues, [])
+        self.assertEqual(len(frames), 3)
+        self.assertEqual(items[0]["frames"], ["iframe", "iframe"])
+
+    def test_empty_iframe_diagnosis_is_redacted(self):
+        child = Mock(url="", parent_frame=self.pages[1].main_frame)
+        self.pages[1].frames.append(child)
+        child.locator.return_value.first.evaluate.side_effect = workbench.BrowserError(
+            "https://host.test/?secret"
+        )
+        owner = child.frame_element.return_value
+        owner.evaluate.return_value = [False, True, True, False]
+        with self.assertRaisesRegex(
+            browser.StopRun, "新版第 1 个 iframe.*延迟加载.*无布局框"
+        ) as caught:
+            self.desk.prepare(*self.keys, "auto")
+        self.assertNotIn("secret", str(caught.exception))
+        self.assertEqual(owner.dispose.call_count, child.frame_element.call_count)
+
+    def test_empty_iframe_navigation_wins_over_probe(self):
+        child = Mock(url="")
+
+        def commit(*args, **kwargs):
+            child.url = "https://child.test/loaded"
+            return "about:blank"
+
+        child.locator.return_value.first.evaluate.side_effect = commit
+        self.assertEqual(browser.frame_source(child), ("https", "child.test", 443))
+
     def test_frame_error_has_location_without_secrets(self):
         for url, reason in (
             ("https://alice:secret@host.test/", "账号或密码"),

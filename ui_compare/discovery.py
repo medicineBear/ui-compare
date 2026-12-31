@@ -9,12 +9,14 @@ from playwright.sync_api import Error as BrowserError
 from .browser import StopRun, allowed_sources, frame_source, preflight, site_name
 from .core import SIDES, save_json
 from .progress import update
+from .frame_scope import FrameScope, REASONS
 
 PROBE = Path(__file__).with_name("discover.js").read_text(encoding="utf-8")
 
 
 def inspect_page(page, allowed, root=None):
     frames, candidates, issues = [], [], []
+    scope = FrameScope(page)
     visited = set()
 
     def walk(frame, chain, labels, visible):
@@ -24,6 +26,9 @@ def inspect_page(page, allowed, root=None):
         visited.add(frame)
         node = {"frames": chain, "visible": visible, "status": "ok"}
         frames.append(node)
+        if frame in scope.skipped:
+            node.update(status="skipped", reason=REASONS[scope.skipped[frame]])
+            return
         try:
             source = frame_source(frame)
         except StopRun as exc:
@@ -73,6 +78,16 @@ def inspect_page(page, allowed, root=None):
                         handle.dispose()
             except BrowserError:
                 child = None
+            if child is None and not f["visible"]:
+                frames.append(
+                    {
+                        "frames": path,
+                        "visible": False,
+                        "status": "skipped",
+                        "reason": REASONS["hidden"],
+                    }
+                )
+                continue
             if child is None:
                 frames.append(
                     {"frames": path, "visible": f["visible"], "status": "unresolved"}
@@ -84,7 +99,7 @@ def inspect_page(page, allowed, root=None):
             )
 
     walk(page.main_frame, [], (), True)
-    if root is None and set(page.frames) != visited:
+    if root is None and set(scope.active) - visited:
         issues.append("框架树变化或存在无法定位的子框架，请在加载完成后重新扫描")
     return frames, candidates, issues
 
@@ -189,7 +204,7 @@ def discover(pages, config, folder):
     inventory = {}
     candidates = []
     problems = []
-    bound = [(p.url, tuple(p.frames)) for p in pages]
+    bound = [(p.url, FrameScope(p).active) for p in pages]
     # 发现阶段不进入配置的 state 框架。正式采集仍先校验所有来源和业务标志。
     check = {**config, "state": None}
     baseline = preflight(pages, check)
@@ -217,7 +232,7 @@ def discover(pages, config, folder):
             ],
         }
         print(f"{side} 发现 {len(frames) - 1} 个子框架，{len(items)} 个滚动区域")
-    if bound != [(p.url, tuple(p.frames)) for p in pages] or baseline != preflight(
+    if bound != [(p.url, FrameScope(p).active) for p in pages] or baseline != preflight(
         pages, check
     ):
         raise StopRun("扫描期间页面已变化，请重新发现")
@@ -229,6 +244,7 @@ def discover(pages, config, folder):
         "regions": pairs,
         "pending": pending,
         "discoveryIssues": problems,
+        "_discoveredFrames": {s: frames for s, (_, frames) in zip(SIDES, bound)},
     }
     save_json(folder / "discovery.json", inventory)
     # 不将地址中的查询参数和片段复制到新的文件。

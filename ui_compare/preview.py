@@ -10,6 +10,7 @@ from . import dialog
 from .browser import StopRun, allowed_sources, rectangle, stable, validate_frames
 from .core import SIDES, mask_pixels
 from .discovery import inspect_page
+from .frame_scope import FrameScope
 from .progress import update
 from .session import ready
 
@@ -67,18 +68,14 @@ def thumbnail(image):
 
 def inspect_selection(page, side, config):
     root = config["_dialogs"][side]
-    frames_before = tuple(page.frames)
+    scope = FrameScope(page)
     allowed = allowed_sources(config, side)
 
     def guard():
         update()
-        if (
-            page.is_closed()
-            or page.url != config[side]
-            or tuple(page.frames) != frames_before
-        ):
+        if page.is_closed() or page.url != config[side]:
             raise StopRun("预览期间页面或框架已变化，请重新点选")
-        validate_frames(page, allowed, side)
+        validate_frames(page, allowed, side, scope)
         dialog.check(page, config, side)
 
     page.bring_to_front()
@@ -87,7 +84,11 @@ def inspect_selection(page, side, config):
         raise StopRun("请完成登录并确认页面没有可见的密码框")
     frames, regions, issues = inspect_page(page, allowed, root)
     image, meta = stable(
-        page, config, side, lambda: rectangle(page.main_frame, root, [0] * 4), guard
+        page,
+        {**config, "_frameScopes": {side: scope}},
+        side,
+        lambda: rectangle(page.main_frame, root, [0] * 4),
+        guard,
     )
     guard()
     return {
@@ -98,7 +99,7 @@ def inspect_selection(page, side, config):
         "size": meta["window"],
         "visibleSize": image.size,
         "clipped": tuple(meta["window"]) != image.size,
-        "frames": len(frames) - 1,
+        "frames": sum(f["status"] != "skipped" for f in frames[1:]),
         "regions": sum("skip" not in region for region in regions),
         "incomplete": bool(issues or any("skip" in region for region in regions)),
     }
