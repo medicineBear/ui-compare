@@ -12,7 +12,7 @@ from PIL import Image
 from tests.test_browser import mock_page
 from tests.test_orders import trial
 from ui_compare import browser
-from ui_compare.compare import compare, replay
+from ui_compare.comparison.compare import compare, replay
 from ui_compare.core import SIDES, new_run
 
 

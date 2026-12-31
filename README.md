@@ -2,6 +2,8 @@
 
 桌面版面向 Windows x64。操作者在本机 Edge 中选择业务画面，工具对绑定的两个标签页自动发现、滚动截图、比较并生成 HTML 报告。原有命令行仍可使用。
 
+开发与维护请先阅读 [AGENTS.md](AGENTS.md)，其中列出了模块职责、对应测试和验收方法。
+
 ## Windows 构建
 
 构建机需要 Windows x64、64 位 Python 3.14.6、uv、可访问项目 Nexus 的网络。请在项目根目录打开 PowerShell，执行以下命令。
@@ -383,3 +385,18 @@ uv run python -m ui_compare capture output/RUN_ID/scene.auto.local.json
 本版扫描自动发现的可定位区域或手动指定的区域。父级裁剪会取交集并提示，不保证嵌套父级所有偏移组合都补扫。未知遮挡、固定区变化、字体渲染、虚拟行列复用仍需人工核对。单区域上限 1,200 万像素。RTL 横向滚动、旋转和缩放变换未支持。主页面或参与采集的框架导航、可采集框架集合变化会终止任务，需待页面稳定再采集。尚未实现自动语义匹配、行键全量验证、MCP 和自动缺陷判定。
 
 建议先在 3 至 5 个代表页面各做 3 次同版比较，再植入颜色、细边框、按钮缺失、尺寸变化。核对四角、块间接缝、冻结列下方、跨域子框架和滚动恢复。记录误报、漏报、用时、磁盘占用及人工复核时间。实际通过与否以现场证据为准。
+
+## 开发目录与导入路径
+
+命令行和桌面启动方式保持不变。直接导入旧版内部模块的脚本需要调整路径，例如将 `from ui_compare.discovery import discover` 改为 `from ui_compare.capture.discovery import discover`。
+
+| 目录 | 内容 |
+| --- | --- |
+| `ui_compare/` | 命令行、桌面启动、任务编排、快照、进度和异常 |
+| `ui_compare/capture/` | 页面发现、标签监控、选区、测量与分块采集 |
+| `ui_compare/scripts/` | 注入 Edge 的 JavaScript 及资源读取入口 |
+| `ui_compare/comparison/` | 离线比较、手动配对重算和 HTML 报告 |
+| `ui_compare/masking/` | 动态值遮挡与规则存储 |
+| `ui_compare/ui/` | PySide6 主窗口、预览、对话框和共享控件 |
+| `ui_compare/demos/` | 离线样例、模拟业务页面与验收逻辑 |
+| `tests/`、`packaging_win/` | 回归测试与 Windows 打包入口 |

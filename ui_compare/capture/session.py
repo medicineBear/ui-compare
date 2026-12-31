@@ -5,7 +5,7 @@ from urllib.parse import parse_qsl, urlsplit
 
 from playwright.sync_api import Error as BrowserError
 
-from .frame_scope import FrameScope
+from ui_compare.capture.frame_scope import FrameScope
 
 
 def same_target(actual, expected):

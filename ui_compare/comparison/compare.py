@@ -7,9 +7,9 @@ import time
 import numpy as np
 from PIL import Image, ImageDraw
 
-from .core import SIDES, assemble_pixels, save_json
-from .pairing import apply_pairs
-from .report import render
+from ui_compare.comparison.pairing import apply_pairs
+from ui_compare.comparison.report import render
+from ui_compare.core import SIDES, assemble_pixels, save_json
 
 try:
     import cv2
@@ -203,7 +203,7 @@ def compare(path, threshold=12, started=None):
     keys = list(dict.fromkeys([*old["regions"], *new["regions"]]))
     if not keys:
         errors.append("无可用区域")
-    from .progress import update
+    from ui_compare.progress import update
 
     rows = []
     for i, key in enumerate(keys):
@@ -284,7 +284,7 @@ def compare(path, threshold=12, started=None):
 
 def replay(source, target):
     # 手动选区记录与原始任务绑定，重放时保留原确认信息。
-    from .progress import update
+    from ui_compare.progress import update
 
     for name in ("precheck.json", "pairings.json"):
         log = source / name

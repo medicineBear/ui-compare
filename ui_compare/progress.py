@@ -3,7 +3,7 @@
 from contextlib import contextmanager
 from contextvars import ContextVar
 
-from .browser import StopRun
+from ui_compare.errors import StopRun
 
 _listener = ContextVar("progress", default=None)
 

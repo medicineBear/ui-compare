@@ -1,13 +1,14 @@
 """两个临时演示上下文。仅在合成订单页面内模拟登录。"""
 
-from .core import SIDES, save_json
-from .orders import base, config, document, pages
+from ui_compare.core import SIDES, save_json
+from ui_compare.demos.orders import base, config, document, pages
 
 
 def login_page(side):
     version = "升级前" if side == "before" else "升级后"
     landing = "/home" if side == "before" else "/"
-    return document(f"""
+    return document(
+        f"""
     <script>history.replaceState(null,'','/login')</script>
     <nav><b>澄川商贸</b><strong>运营工作台</strong><small>{version} · 本地演示</small></nav>
     <main style="width:440px;background:white;margin:120px auto;padding:36px;border-radius:14px">
@@ -16,7 +17,8 @@ def login_page(side):
     <p>使用虚拟操作员，无需账号或密码。</p>
     <button style="width:100%;margin-top:24px;background:#007363;color:white;border:0;border-radius:6px;padding:14px;font-size:16px"
     onclick="document.cookie='orders_demo=yes; Path=/; Secure; SameSite=Lax';location.replace('{landing}')">模拟登录</button>
-    </main>""")
+    </main>"""
+    )
 
 
 def fixture(context, side, dialog=False):
@@ -53,8 +55,8 @@ def fixture(context, side, dialog=False):
 
 
 def simulate(tabs, contexts, history, path):
-    from .browser import StopRun
-    from .session import prepare
+    from ui_compare.capture.session import prepare
+    from ui_compare.errors import StopRun
 
     # 不能复用此分支执行实际业务。只操作固定的 .test 页面。
     if any(tab.url != base(s) + "login" for tab, s in zip(tabs, SIDES, strict=True)):

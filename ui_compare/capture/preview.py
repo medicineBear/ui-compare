@@ -6,13 +6,16 @@ from io import BytesIO
 import numpy as np
 from PIL import Image
 
-from . import dialog
-from .browser import StopRun, allowed_sources, rectangle, stable, validate_frames
-from .core import SIDES, mask_pixels
-from .discovery import inspect_page
-from .frame_scope import FrameScope
-from .progress import update
-from .session import ready
+from ui_compare.capture import dialog
+from ui_compare.capture.discovery import inspect_page
+from ui_compare.capture.frame_scope import FrameScope
+from ui_compare.capture.geometry import rectangle
+from ui_compare.capture.sampling import stable
+from ui_compare.capture.session import ready
+from ui_compare.capture.targets import allowed_sources, validate_frames
+from ui_compare.core import SIDES, mask_pixels
+from ui_compare.errors import StopRun
+from ui_compare.progress import update
 
 MIN_EDGE = 50
 

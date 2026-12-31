@@ -8,7 +8,7 @@ from tests.test_browser import mock_page
 from tests.test_dialog import popup
 from ui_compare import browser, progress, workbench
 from ui_compare.core import new_run, run_path
-from ui_compare.orders import base
+from ui_compare.demos.orders import base
 
 
 class DesktopTests(unittest.TestCase):
@@ -137,7 +137,7 @@ class DesktopTests(unittest.TestCase):
 
     def test_inline_consent_and_export(self):
         from tests.test_discovery import nested
-        from ui_compare.discovery import discover
+        from ui_compare.capture.discovery import discover
 
         pages = [nested("https://orders.test/", ".grid") for _ in range(2)]
         self.desk.context.pages = pages
@@ -196,7 +196,7 @@ class DesktopTests(unittest.TestCase):
 
     def test_empty_iframe_nested_discovery(self):
         from tests.test_discovery import nested
-        from ui_compare.discovery import inspect_page
+        from ui_compare.capture.discovery import inspect_page
 
         page = nested("https://orders.test/", ".grid")
         child = page.frames[-1]

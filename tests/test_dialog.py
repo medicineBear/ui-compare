@@ -6,11 +6,13 @@ from unittest.mock import Mock
 
 from tests.test_browser import mock_page
 from tests.test_discovery import nested
-from ui_compare import browser, dialog, orders
+from ui_compare import browser
 from ui_compare.__main__ import main
-from ui_compare.compare import compare
+from ui_compare.capture import dialog
+from ui_compare.capture.discovery import discover
+from ui_compare.comparison.compare import compare
 from ui_compare.core import new_run
-from ui_compare.discovery import discover
+from ui_compare.demos import orders
 
 
 def popup(page, label="详情"):
@@ -216,7 +218,7 @@ class DialogTests(unittest.TestCase):
     def test_picker_edge(self):
         from playwright.sync_api import sync_playwright
 
-        from ui_compare.discovery import inspect_page
+        from ui_compare.capture.discovery import inspect_page
 
         with sync_playwright() as pw:
             edge = pw.chromium.launch(channel="msedge", headless=True)

@@ -6,7 +6,7 @@ from unittest.mock import Mock
 
 from ui_compare.browser import StopRun, run_edge
 from ui_compare.core import SIDES, new_run
-from ui_compare.login_demo import base, config, fixture, simulate
+from ui_compare.demos.login_demo import base, config, fixture, simulate
 
 
 class DemoTests(unittest.TestCase):

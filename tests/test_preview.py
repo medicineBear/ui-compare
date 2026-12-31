@@ -10,12 +10,13 @@ from unittest.mock import Mock, patch
 from PIL import Image
 
 from tests.test_browser import mock_page
-from ui_compare import browser, dialog
-from ui_compare.compare import compare, replay
+from ui_compare import browser
+from ui_compare.capture import dialog
+from ui_compare.capture.preview import confirmed_history, warnings_for
+from ui_compare.comparison.compare import compare, replay
+from ui_compare.comparison.report import precheck_html
 from ui_compare.core import new_run
-from ui_compare.preview import confirmed_history, warnings_for
 from ui_compare.progress import Cancelled
-from ui_compare.report import precheck_html
 from ui_compare.workbench import Desk
 
 

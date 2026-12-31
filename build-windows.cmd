@@ -21,10 +21,7 @@ echo [1/3] Checking Qt in the isolated build environment...
 echo [2/3] Building UICompare.exe...
 "%PY%" -m PyInstaller --clean --noconfirm --onefile --windowed --noupx ^
   --name UICompare --paths . ^
-  --add-data "ui_compare\discover.js:ui_compare" ^
-  --add-data "ui_compare\dialog.js:ui_compare" ^
-  --add-data "ui_compare\picker.js:ui_compare" ^
-  --add-data "ui_compare\time_ranges.js:ui_compare" ^
+  --add-data "ui_compare\scripts\*.js:ui_compare/scripts" ^
   --add-binary "%UV_PROJECT_ENVIRONMENT%\Lib\site-packages\playwright\driver\node.exe:playwright/driver" ^
   --collect-data playwright packaging_win\entry.py || goto fail
 echo [3/3] Checking the packaged EXE. For import errors see "%LOCALAPPDATA%\UICompare\startup-error.log"

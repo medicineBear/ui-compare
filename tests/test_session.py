@@ -3,7 +3,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from ui_compare.session import prepare, ready, same_target
+from ui_compare.capture.session import prepare, ready, same_target
 
 CONFIG = {
     "before": "https://old.test/orders?tab=one",

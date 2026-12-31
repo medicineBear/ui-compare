@@ -4,8 +4,8 @@ import json
 import time
 from pathlib import Path
 
-from .core import SIDES, new_run, save_json
-from .progress import update
+from ui_compare.core import SIDES, new_run, save_json
+from ui_compare.progress import update
 
 
 def read_json(file):
@@ -90,7 +90,7 @@ def apply_pairs(path, snapshots):
 
 
 def recompute(source: Path, destination: Path, pairs):
-    from .compare import compare, replay
+    from ui_compare.comparison.compare import compare, replay
 
     started = time.monotonic()
     items, prior, threshold = load_source(source)

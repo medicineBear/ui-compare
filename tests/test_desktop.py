@@ -40,8 +40,9 @@ class TabPickerTests(unittest.TestCase):
         with patch.dict(os.environ, {"QT_QPA_PLATFORM": "offscreen"}):
             from PySide6.QtCore import Qt
             from PySide6.QtTest import QTest
+            from PySide6.QtWidgets import QApplication
 
-            from ui_compare.desktop import QApplication, Window, Worker, data_dir
+            from ui_compare.desktop import Window, Worker, data_dir
 
             app = QApplication.instance() or QApplication([])
             worker = Worker(data_dir())
@@ -93,13 +94,9 @@ class TabPickerTests(unittest.TestCase):
             patch.dict(os.environ, {"QT_QPA_PLATFORM": "offscreen"}),
             TemporaryDirectory() as root,
         ):
-            from ui_compare.desktop import (
-                QApplication,
-                QFileDialog,
-                QMessageBox,
-                Window,
-                Worker,
-            )
+            from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
+
+            from ui_compare.desktop import Window, Worker
 
             app = QApplication.instance() or QApplication([])
             worker = Worker(Path(root))
@@ -172,15 +169,9 @@ class TabPickerTests(unittest.TestCase):
             TemporaryDirectory() as root,
         ):
             from PySide6.QtCore import QTimer
+            from PySide6.QtWidgets import QApplication, QInputDialog, QMessageBox
 
-            from ui_compare.desktop import (
-                MaskDialog,
-                QApplication,
-                QInputDialog,
-                QMessageBox,
-                Window,
-                Worker,
-            )
+            from ui_compare.desktop import MaskDialog, Window, Worker
 
             app = QApplication.instance() or QApplication([])
 
@@ -244,7 +235,9 @@ class TabPickerTests(unittest.TestCase):
             patch.dict(os.environ, {"QT_QPA_PLATFORM": "offscreen"}),
             TemporaryDirectory() as root,
         ):
-            from ui_compare.desktop import QApplication, QMessageBox, Window, Worker
+            from PySide6.QtWidgets import QApplication, QMessageBox
+
+            from ui_compare.desktop import Window, Worker
 
             app = QApplication.instance() or QApplication([])
             worker = Worker(Path(root))
@@ -275,7 +268,9 @@ class TabPickerTests(unittest.TestCase):
             patch.dict(os.environ, {"QT_QPA_PLATFORM": "offscreen"}),
             TemporaryDirectory() as root,
         ):
-            from ui_compare.desktop import QApplication, QMessageBox, Window, Worker
+            from PySide6.QtWidgets import QApplication, QMessageBox
+
+            from ui_compare.desktop import Window, Worker
 
             app = QApplication.instance() or QApplication([])
             worker = Worker(Path(root))
@@ -321,16 +316,10 @@ class TabPickerTests(unittest.TestCase):
             TemporaryDirectory() as root,
         ):
             from PIL import Image
-            from PySide6.QtWidgets import QPushButton
+            from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton
 
-            from ui_compare.desktop import (
-                QApplication,
-                QMessageBox,
-                SelectionPreview,
-                Window,
-                Worker,
-            )
-            from ui_compare.preview import thumbnail
+            from ui_compare.capture.preview import thumbnail
+            from ui_compare.desktop import SelectionPreview, Window, Worker
 
             app = QApplication.instance() or QApplication([])
             worker = Worker(Path(root))

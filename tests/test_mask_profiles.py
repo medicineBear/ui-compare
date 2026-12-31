@@ -3,7 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from ui_compare.mask_profiles import MaskProfiles
+from ui_compare.masking.mask_profiles import MaskProfiles
 
 
 class ProfileTests(unittest.TestCase):

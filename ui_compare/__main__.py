@@ -9,11 +9,11 @@ from pathlib import Path
 
 from PIL import Image
 
-from .browser import StopRun, read_config, run_edge
-from .compare import compare, replay
-from .core import SIDES, new_run, region, save_json, snapshot, tile
-from .demo import synthetic
-from .report import render
+from ui_compare.browser import StopRun, read_config, run_edge
+from ui_compare.comparison.compare import compare, replay
+from ui_compare.comparison.report import render
+from ui_compare.core import SIDES, new_run, region, save_json, snapshot, tile
+from ui_compare.demos.demo import synthetic
 
 
 def parser():
@@ -73,7 +73,7 @@ def parser():
 def launch_desktop(self_test):
     options = ["--self-test"] if self_test else []
     if find_spec("PySide6") is not None:
-        from .desktop import main as desktop_main
+        from ui_compare.desktop import main as desktop_main
 
         return desktop_main(options)
 
@@ -130,8 +130,8 @@ def main(argv=None):
             )
             return 2 if generated["pending"] or generated["discoveryIssues"] else 0
         elif args.cmd == "complex-demo":
-            from .orders import base, pages
-            from .orders import config as orders_config
+            from ui_compare.demos.orders import base, pages
+            from ui_compare.demos.orders import config as orders_config
 
             if args.preview and args.login:
                 raise StopRun("模拟登录需要启动 Edge，请去掉 --preview")

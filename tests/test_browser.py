@@ -8,7 +8,7 @@ from unittest.mock import Mock
 from PIL import Image
 
 from ui_compare import browser
-from ui_compare.compare import compare
+from ui_compare.comparison.compare import compare
 from ui_compare.core import MASK, new_run, snapshot
 
 

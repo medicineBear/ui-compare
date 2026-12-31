@@ -2,7 +2,7 @@
 
 from PIL import Image, ImageDraw
 
-from .core import SIDES, grid, region, save_json, snapshot, tile
+from ui_compare.core import SIDES, grid, region, save_json, snapshot, tile
 
 SIZE = (2400, 1800)
 WINDOW = (800, 500)

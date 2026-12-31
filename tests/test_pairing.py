@@ -8,9 +8,9 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from ui_compare.compare import compare, replay
+from ui_compare.comparison.compare import compare, replay
+from ui_compare.comparison.pairing import load_source, recompute
 from ui_compare.core import SIDES, new_run, region, save_json, snapshot, tile
-from ui_compare.pairing import load_source, recompute
 from ui_compare.workbench import Desk
 
 
@@ -114,7 +114,9 @@ class PairingTests(unittest.TestCase):
     @unittest.skipUnless(find_spec("PySide6"), "需要 PySide6 桌面依赖")
     def test_dialog(self):
         with patch.dict(os.environ, {"QT_QPA_PLATFORM": "offscreen"}):
-            from ui_compare.desktop import QApplication, PairDialog, Window, Worker
+            from PySide6.QtWidgets import QApplication
+
+            from ui_compare.desktop import PairDialog, Window, Worker
 
             app = QApplication.instance() or QApplication([])
             window = Window(Worker(self.root))

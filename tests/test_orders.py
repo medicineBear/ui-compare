@@ -8,11 +8,11 @@ import unittest
 from html.parser import HTMLParser
 from pathlib import Path
 
-from ui_compare.benchmark import grade, render_score
 from ui_compare.browser import run_edge
+from ui_compare.capture.discovery import match
 from ui_compare.core import SIDES, new_run
-from ui_compare.discovery import match
-from ui_compare.orders import base, config, pages
+from ui_compare.demos.benchmark import grade, render_score
+from ui_compare.demos.orders import base, config, pages
 
 
 class Document(HTMLParser):

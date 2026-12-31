@@ -3,9 +3,9 @@
 import json
 from collections import Counter
 
-from .browser import locate
-from .core import SIDES, save_json
-from .orders import NAMES
+from ui_compare.capture.targets import locate
+from ui_compare.core import SIDES, save_json
+from ui_compare.demos.orders import NAMES
 
 EXPECTED = {"east", "west", "paid", "returns", "invoice", "events", "timeline"}
 REVIEW = {"before": {"a", "b", "removed"}, "after": {"a", "b", "added"}}
@@ -93,7 +93,7 @@ def render_score(path, result):
     """验收结果独立于像素差异。即使拒绝了错误配对，也可以查看明细。"""
     from html import escape
 
-    from .report import STYLE
+    from ui_compare.comparison.report import STYLE
 
     html = [
         '<!doctype html><html lang="zh-CN"><meta charset="utf-8">',

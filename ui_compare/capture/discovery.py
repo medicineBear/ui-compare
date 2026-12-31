@@ -1,17 +1,23 @@
 """在已绑定的页面中发现区域。文字标签仅在内存中参与匹配。"""
 
 from collections import Counter
-from pathlib import Path
 from urllib.parse import urlsplit
 
 from playwright.sync_api import Error as BrowserError
 
-from .browser import StopRun, allowed_sources, frame_source, preflight, site_name
-from .core import SIDES, save_json
-from .progress import update
-from .frame_scope import FrameScope, REASONS
+from ui_compare.capture.frame_scope import REASONS, FrameScope
+from ui_compare.capture.targets import (
+    allowed_sources,
+    frame_source,
+    preflight,
+    site_name,
+)
+from ui_compare.core import SIDES, save_json
+from ui_compare.errors import StopRun
+from ui_compare.progress import update
+from ui_compare.scripts import read_script
 
-PROBE = Path(__file__).with_name("discover.js").read_text(encoding="utf-8")
+PROBE = read_script("discover.js")
 
 
 def inspect_page(page, allowed, root=None):
@@ -199,7 +205,7 @@ def match(old, new):
 
 
 def discover(pages, config, folder):
-    from .dialog import check as check_dialog
+    from ui_compare.capture.dialog import check as check_dialog
 
     inventory = {}
     candidates = []

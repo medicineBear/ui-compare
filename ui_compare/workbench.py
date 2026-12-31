@@ -11,26 +11,25 @@ from urllib.parse import urlsplit
 from playwright.sync_api import Error as BrowserError
 from playwright.sync_api import sync_playwright
 
-from . import dialog
-from .browser import (
-    DisplayMismatch,
-    StopRun,
+from ui_compare.browser import collect
+from ui_compare.capture import dialog
+from ui_compare.capture.discovery import discover
+from ui_compare.capture.frame_scope import FrameScope
+from ui_compare.capture.preview import confirmed_history, precheck, record_preview
+from ui_compare.capture.session import ready
+from ui_compare.capture.tab_monitor import TabMonitor, target_counts
+from ui_compare.capture.targets import (
     allowed_sources,
-    collect,
     frame_label,
     frame_source,
     origin,
     site_name,
     validate_frames,
 )
-from .compare import compare
-from .core import SIDES, new_run, save_json
-from .discovery import discover
-from .frame_scope import FrameScope
-from .preview import confirmed_history, precheck, record_preview
-from .progress import Cancelled, listening, update
-from .session import ready
-from .tab_monitor import TabMonitor, target_counts
+from ui_compare.comparison.compare import compare
+from ui_compare.core import SIDES, new_run, save_json
+from ui_compare.errors import DisplayMismatch, StopRun
+from ui_compare.progress import Cancelled, listening, update
 
 
 def data_dir():
@@ -360,7 +359,7 @@ class Desk:
 
     def execute(self, pw, command, args):
         if command == "pair":
-            from .pairing import recompute
+            from ui_compare.comparison.pairing import recompute
 
             source, destination, pairs = args
             try:
@@ -380,7 +379,7 @@ class Desk:
         if command == "open":
             return self.open(pw)
         if command == "demo":
-            from .orders import base, fixture
+            from ui_compare.demos.orders import base, fixture
 
             self.open(pw)
             keys = []

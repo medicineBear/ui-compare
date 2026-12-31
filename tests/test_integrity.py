@@ -10,7 +10,7 @@ from PIL import Image
 
 from tests.test_single import grid_page
 from ui_compare import browser
-from ui_compare.compare import compare, replay
+from ui_compare.comparison.compare import compare, replay
 from ui_compare.core import SIDES, new_run
 from ui_compare.progress import Cancelled, listening
 

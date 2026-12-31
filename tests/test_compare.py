@@ -6,7 +6,7 @@ from pathlib import Path
 from PIL import Image
 
 from ui_compare.__main__ import main
-from ui_compare.compare import compare, replay
+from ui_compare.comparison.compare import compare, replay
 from ui_compare.core import (
     MASK,
     SIDES,
@@ -18,7 +18,7 @@ from ui_compare.core import (
     snapshot,
     tile,
 )
-from ui_compare.demo import synthetic
+from ui_compare.demos.demo import synthetic
 
 
 class CompareTests(unittest.TestCase):

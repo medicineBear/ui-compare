@@ -6,11 +6,11 @@ from unittest.mock import Mock
 from tests.test_discovery import nested
 from tests.test_single import grid_page
 from ui_compare import browser
-from ui_compare.compare import compare
+from ui_compare.capture.discovery import inspect_page
+from ui_compare.capture.frame_scope import FrameScope
+from ui_compare.capture.session import ready
+from ui_compare.comparison.compare import compare
 from ui_compare.core import SIDES, new_run
-from ui_compare.discovery import inspect_page
-from ui_compare.frame_scope import FrameScope
-from ui_compare.session import ready
 from ui_compare.workbench import sources
 
 

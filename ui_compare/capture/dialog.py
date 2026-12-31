@@ -2,18 +2,18 @@
 
 import time
 from contextlib import suppress
-from pathlib import Path
 
 from playwright.sync_api import Error as BrowserError
 
-from .browser import StopRun
-from .core import SIDES
-from .progress import Cancelled, update
+from ui_compare.core import SIDES
+from ui_compare.errors import StopRun
+from ui_compare.progress import Cancelled, update
+from ui_compare.scripts import read_script
 
-PROBE = Path(__file__).with_name("dialog.js").read_text(encoding="utf-8")
+PROBE = read_script("dialog.js")
 
 
-PICKER = Path(__file__).with_name("picker.js").read_text(encoding="utf-8")
+PICKER = read_script("picker.js")
 TITLES = ("旧版", "新版")
 
 
@@ -93,9 +93,9 @@ def bind_manual(pages, config, repick=None):
             "tag": info["tag"],
             "revision": metadata.get(side, {}).get("revision", 0) + 1,
         }
-        details[index] = (
-            f"{title} · {info['tag']} · {info['width']} × {info['height']} · {info['label'] or '未提供标题'}"
-        )
+        details[
+            index
+        ] = f"{title} · {info['tag']} · {info['width']} × {info['height']} · {info['label'] or '未提供标题'}"
         states[side] = {"manual": root, "expected": expected}
         roots[side] = root
     result = {

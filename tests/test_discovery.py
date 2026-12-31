@@ -7,9 +7,9 @@ from unittest.mock import Mock, patch
 from tests.test_browser import mock_page
 from ui_compare.__main__ import main
 from ui_compare.browser import StopRun, read_config, run_edge
-from ui_compare.compare import compare
+from ui_compare.capture.discovery import discover, inspect_page, match
+from ui_compare.comparison.compare import compare
 from ui_compare.core import new_run
-from ui_compare.discovery import discover, inspect_page, match
 
 
 def item(number=1, **options):

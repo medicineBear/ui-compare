@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from .value_masks import normalize_masks
+from ui_compare.masking.value_masks import normalize_masks
 
 
 def profile_name(name):
