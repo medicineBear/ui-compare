@@ -8,7 +8,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-//go:embed frontend/dist/index.html frontend/dist/app.js frontend/dist/app.css
+//go:embed all:frontend/dist
 var frontend embed.FS
 
 func assets() http.Handler {
