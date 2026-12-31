@@ -17,6 +17,8 @@ type Options struct {
 	Source, Output string
 	Threshold      int
 	Missing        bool
+	// Nil keeps the original replay mapping. An empty map removes all pairs.
+	Pairs map[string]string
 }
 
 // v1 comparison fields. Replay copies the original JSON as well so capture-only
@@ -73,6 +75,8 @@ type tile struct {
 	X       int         `json:"x"`
 	Y       int         `json:"y"`
 	Corners [][]float64 `json:"corners,omitempty"`
+	Clip    []int       `json:"clip,omitempty"`
+	Scroll  []float64   `json:"scroll,omitempty"`
 }
 
 // Zero is an actual coordinate, so a missing or null offset must not decode

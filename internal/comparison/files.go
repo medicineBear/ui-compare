@@ -13,7 +13,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 )
 
 const maxJSONBytes = 16 << 20
@@ -163,7 +162,7 @@ func record(root *os.Root, name string, optional bool, target any) ([]byte, erro
 
 func copyTile(folder *os.Root, dir string, t tile, e *region) error {
 	name := t.File
-	if !filepath.IsLocal(name) || strings.ContainsAny(name, "/\\:") || filepath.Ext(name) != ".png" {
+	if !tileName(name) {
 		return errors.New("分块路径无效")
 	}
 	info, err := folder.Lstat(name)

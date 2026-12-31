@@ -15,11 +15,26 @@ type Progress struct {
 }
 
 func Run(ctx context.Context, o Options, notify func(Progress)) (*Result, error) {
+	return runTask(ctx, o, notify, nil)
+}
+
+// Produce writes already-redacted v1 snapshots in a fresh run directory.
+// Its errors and progress are shown to users and must contain no private data.
+type Produce func(ctx context.Context, dir string, update func(string, int) error) error
+
+func RunCapture(ctx context.Context, output string, threshold int, notify func(Progress), produce Produce) (*Result, error) {
+	if produce == nil {
+		return nil, errors.New("缺少采集任务")
+	}
+	return runTask(ctx, Options{Mode: "capture", Output: output, Threshold: threshold}, notify, produce)
+}
+
+func runTask(ctx context.Context, o Options, notify func(Progress), produce Produce) (*Result, error) {
 	start := time.Now()
 	if o.Threshold < 0 || o.Threshold > 255 {
 		return nil, errors.New("阈值应在 0 至 255 之间")
 	}
-	if o.Mode != "images" && o.Mode != "demo" && o.Mode != "replay" {
+	if o.Mode != "images" && o.Mode != "demo" && o.Mode != "replay" && produce == nil {
 		return nil, errors.New("请选择离线对比方式")
 	}
 	dir, err := newRun(o)
@@ -43,7 +58,7 @@ func Run(ctx context.Context, o Options, notify func(Progress)) (*Result, error)
 		}
 		return saveJSON(progressPath, progress)
 	}
-	err = execute(ctx, o, r, update)
+	err = execute(ctx, o, r, update, produce)
 	r.Elapsed = time.Since(start).Seconds()
 	if err == nil {
 		err = ctx.Err()
@@ -72,18 +87,27 @@ func Run(ctx context.Context, o Options, notify func(Progress)) (*Result, error)
 	return r, err
 }
 
-func execute(ctx context.Context, o Options, r *Result, update func(string, int) error) error {
+func execute(ctx context.Context, o Options, r *Result, update func(string, int) error, produce Produce) error {
 	for _, name := range []string{"before", "after", "diff"} {
 		if os.Mkdir(filepath.Join(r.Dir, name), 0700) != nil {
 			return errWrite
 		}
 	}
-	if err := update("准备离线证据", 5); err != nil {
+	if err := update("准备对比任务", 5); err != nil {
 		return err
 	}
-	if o.Mode == "replay" {
+	if produce != nil {
+		if err := produce(ctx, r.Dir, func(stage string, n int) error { return update(stage, 5+min(100, max(n, 0))*29/100) }); err != nil {
+			return err
+		}
+	} else if o.Mode == "replay" {
 		if err := replay(ctx, o.Source, r.Dir); err != nil {
 			return err
+		}
+		if o.Pairs != nil {
+			if err := saveJSON(filepath.Join(r.Dir, "pairings.json"), map[string]any{"pairs": o.Pairs}); err != nil {
+				return err
+			}
 		}
 	} else if err := generate(ctx, o, r.Dir); err != nil {
 		return err
