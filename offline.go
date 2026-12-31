@@ -1,0 +1,188 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"path/filepath"
+	"strconv"
+	"sync"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+	"ui-compare/internal/comparison"
+)
+
+type taskState struct {
+	Paths     map[string]string   `json:"paths"`
+	Mode      string              `json:"mode"`
+	Threshold int                 `json:"threshold"`
+	Missing   bool                `json:"missing"`
+	Running   bool                `json:"running"`
+	Progress  comparison.Progress `json:"progress"`
+	Error     string              `json:"error,omitempty"`
+	Result    *summary            `json:"result,omitempty"`
+}
+
+type summary struct {
+	Status           string `json:"status"`
+	ComparisonStatus string `json:"comparisonStatus"`
+	Verdict          string `json:"verdict"`
+	Report           string `json:"report"`
+	Regions          int    `json:"regions"`
+	Comparable       int    `json:"comparable"`
+	Changed          int    `json:"changed"`
+}
+
+// One desktop window owns one task. Paths only enter through native dialogs.
+// The WebView cannot request arbitrary reads, writes or file launches.
+type offline struct {
+	mu      sync.Mutex
+	state   taskState
+	picking bool
+	closing bool
+	cancel  context.CancelFunc
+	done    chan struct{}
+	pick    func(string) (string, error)
+	open    func(string) error
+}
+
+var pickTitles = map[string]string{"before": "选择已脱敏的旧版 PNG", "after": "选择已脱敏的新版 PNG", "source": "选择含 before 和 after 的原任务目录", "output": "选择报告保存目录"}
+
+func newOffline() *offline {
+	return &offline{
+		state: taskState{Paths: map[string]string{}, Mode: "images", Threshold: 12},
+		pick: func(field string) (string, error) {
+			dir := field == "source" || field == "output"
+			dialog := application.Get().Dialog.OpenFile().SetTitle(pickTitles[field]).
+				CanChooseFiles(!dir).CanChooseDirectories(dir).CanCreateDirectories(field == "output")
+			if !dir {
+				dialog.AddFilter("PNG", "*.png")
+			}
+			return dialog.PromptForSingleSelection()
+		},
+		open: func(path string) error { return application.Get().Browser.OpenFile(path) },
+	}
+}
+
+func (o *offline) shutdown() {
+	o.mu.Lock()
+	o.closing = true
+	if o.cancel != nil {
+		o.cancel()
+	}
+	done := o.done
+	o.mu.Unlock()
+	if done != nil {
+		<-done
+	}
+}
+
+func (o *offline) routes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/offline", o.serve)
+	mux.HandleFunc("POST /api/offline/{action}", o.serve)
+}
+
+func (o *offline) serve(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.closing || o.picking {
+		http.Error(w, "窗口正忙", http.StatusConflict)
+		return
+	}
+	q := r.URL.Query()
+	switch r.PathValue("action") {
+	case "":
+	case "pick":
+		field := q.Get("field")
+		if pickTitles[field] == "" || o.state.Running {
+			http.Error(w, "无法选择文件", http.StatusBadRequest)
+			return
+		}
+		o.picking = true
+		o.mu.Unlock()
+		path, err := o.pick(field)
+		o.mu.Lock()
+		o.picking = false
+		if err != nil {
+			http.Error(w, "无法打开系统选择窗口", http.StatusInternalServerError)
+			return
+		}
+		if path != "" {
+			o.state.Paths[field] = path
+			o.state.Result = nil
+			o.state.Error = ""
+		}
+	case "run":
+		if o.state.Running {
+			http.Error(w, "已有任务正在运行", http.StatusConflict)
+			return
+		}
+		threshold, err := strconv.Atoi(q.Get("threshold"))
+		mode := q.Get("mode")
+		paths := o.state.Paths
+		valid := mode == "demo" || (mode == "replay" && paths["source"] != "") ||
+			(mode == "images" && paths["before"] != "" && paths["after"] != "")
+		if !valid || paths["output"] == "" || err != nil || threshold < 0 || threshold > 255 {
+			http.Error(w, "请检查文件、输出目录和阈值", http.StatusBadRequest)
+			return
+		}
+		o.start(comparison.Options{Mode: mode, Threshold: threshold, Missing: mode == "demo" && q.Get("missing") == "true",
+			Source: paths["source"], Output: paths["output"], Before: paths["before"], After: paths["after"]})
+	case "cancel":
+		if o.cancel != nil {
+			o.cancel()
+		}
+	case "open":
+		if o.state.Result == nil || o.state.Error != "" {
+			http.Error(w, "没有可打开的报告", http.StatusBadRequest)
+			return
+		}
+		path := o.state.Result.Report
+		o.mu.Unlock()
+		err := o.open(path)
+		o.mu.Lock()
+		if err != nil {
+			http.Error(w, "请从保存目录手动打开报告", http.StatusInternalServerError)
+			return
+		}
+	default:
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(o.state)
+}
+
+func (o *offline) start(opts comparison.Options) {
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	o.cancel, o.done = cancel, done
+	o.state = taskState{Paths: o.state.Paths, Mode: opts.Mode, Threshold: opts.Threshold, Missing: opts.Missing, Running: true}
+	go func() {
+		defer close(done)
+		defer cancel()
+		r, err := comparison.Run(ctx, opts, func(p comparison.Progress) {
+			o.mu.Lock()
+			o.state.Progress = p
+			o.mu.Unlock()
+		})
+		o.mu.Lock()
+		defer o.mu.Unlock()
+		o.cancel = nil
+		o.state.Running = false
+		if err != nil {
+			o.state.Error = err.Error()
+			return
+		}
+		result := &summary{Status: r.Status, ComparisonStatus: r.ComparisonStatus, Verdict: r.Verdict,
+			Report: filepath.Join(r.Dir, "report.html"), Regions: len(r.Regions)}
+		for _, row := range r.Regions {
+			result.Comparable += row.Comparable
+			if row.Changed != nil {
+				result.Changed += *row.Changed
+			}
+		}
+		o.state.Result = result
+	}()
+}

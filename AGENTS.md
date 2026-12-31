@@ -6,9 +6,10 @@
 
 - `main.go` 创建 Wails v3 窗口并分发内嵌资源。Windows 启动失败提示在 `error_windows.go`。仅使用系统 WebView2，保持单文件分发。
 - `scenarios.go` 只读提供明确列入嵌入清单的三个示例。新增样例时同步修改清单、校验和测试。不得用通配符把个人配置或业务证据打包。
+- `cli.go` 与 `offline.go` 共用 `internal/comparison/` 的离线引擎。`frontend/src/offline.tsx` 负责图片、快照和模拟任务。桌面文件路径由原生选框提供，重放仅接收已脱敏的 v1 任务，保留原证据。
 - `frontend/src/main.tsx` 负责加载与失败提示，`preview.tsx` 负责场景和显示模式，`styles.css` 负责界面。前端使用 React、TypeScript、Vite 和 pnpm。依赖变更同步更新 pnpm 锁文件。
 - `internal/capture/scripts/` 保留四份待复用的业务页面脚本，使用 `tests/probe.cjs` 做最小 DOM 回归。不要在工具自己的 WebView 里执行采集脚本。
-- `examples/README.md` 记录原版验收基线。合成页面使用内联 iframe，跨站框架行为须在真实 Edge 中另测。当前只交付样例预览，不得把预览结果当成采集证据。
+- `examples/README.md` 记录离线验收方法及原版基线。合成页面使用内联 iframe，跨站框架行为须在真实 Edge 中另测。不得把场景预览和模拟结果当成采集证据。
 - 构建、运行和验证命令见 [README.md](README.md)。构建工具只装在开发机。禁止依赖相邻工作树、固定个人路径或 Python 运行时。
 
 ## 迁移时保留的约束

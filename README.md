@@ -1,8 +1,24 @@
-# UI Compare · Go 预览版
+# UI Compare · Go 离线对比版
 
-`go` 分支是独立的 Go + Wails v3 桌面工程。当前版本可以离线查看三个内置对比场景，切换「规则」和「JSON」，核对新旧地址、框架路径、选择器、固定边界及遮挡设置。预览不会访问配置中的网址。
+`go` 分支是独立的 Go + Wails v3 桌面工程，可对比两张已脱敏 PNG、重放原版 v1 快照、生成离线报告，也可以预览三个内置场景。预览不会访问配置中的网址。
 
-实际 Edge 采集、像素比较和报告仍由 `main` 分支的 Python 版提供。两个版本各自构建。Go 版运行时无需 Python、Node.js 或其他工作树中的文件。
+实际 Edge 采集、采集前脱敏、选区和编辑人工配对仍由 `main` 分支的 Python 版提供。两个版本各自构建。Go 版运行时无需 Python、Node.js 或其他工作树中的文件。
+
+## 离线对比
+
+点击左侧「离线对比」，选择一种方式和保存目录。每次运行都会新建一个 `UICompare-*` 子目录。任务可取消，运行中可切回场景预览。完成后点击「打开报告」或手动打开任务目录里的 `report.html`。移动报告时请保留整个目录。
+
+| 方式 | 输入与范围 |
+| --- | --- |
+| 图片对比 | 依次选择旧、新两张已脱敏 PNG。按原尺寸比较，透明部分合成到白底。仅能判断所选图片，无法推断页面其他区域。 |
+| 快照重放 | 选择含 `before/snapshot.json` 和 `after/snapshot.json` 的已脱敏任务目录。输出必须在原任务之外。两侧的场景、显示环境和时间过滤方式须一致。 |
+| 模拟验证 | 在内存中绘制固定表头下的正文并生成分块。可勾选缺块模拟，验收值见[样例说明](examples/README.md)。 |
+
+只导入来源可信、已完成脱敏的证据。离线对比会将输入图片或快照及其引用的分块写入新目录，不会自动识别图片里的隐私信息。每区最多 1,200 万像素，每张 PNG 最多 64 MiB，每个 JSON 最多 16 MiB。重放拒绝越界分块、外部路径和快照文件链接，保留原有 `precheck.json` 的选区确认信息及 `pairings.json` 的一对一配对。未配对的单侧截图单列待复核。
+
+阈值默认 12，可选 0 到 255。共同可比范围内，任一 RGB 通道差值**大于**阈值才计为变化。灰色表示缺块、遮挡、圆角裁剪或拼接冲突等不可比范围。布局变化单列。报告按八邻域合并变化像素，超过 500 个差异框时改用一个总包围框，像素数仍按实际变化统计。视口和滚动区域可能包含同一处变化。
+
+新目录中 `progress.json` 记录阶段和进度，`manifest.json` 记录覆盖率、可比范围、判定及异常，`diff/` 保存两侧拼接图、差异图和局部对照。没有共同可比像素时不判为相同。报告中的「可比范围内未发现差异」只适用于实际比较的部分。
 
 ## 本机开发
 
@@ -26,6 +42,20 @@ go run .
 
 左侧切换「自动发现」「嵌套框架」「订单表格」。选择订单表格后，旧版应有一层框架，新版应有两层。切换 JSON 可以查看对应的完整样例字段。选择自动发现后不应保留上一场景的选择器。
 
+### 同一程序的命令行入口
+
+前端构建完成后可运行以下命令。无参数启动桌面窗口。将最后两行的示例路径替换为实际文件或任务目录。
+
+```sh
+go build -tags production -o bin/UICompare .
+bin/UICompare demo
+bin/UICompare demo --missing
+bin/UICompare images old.png new.png --output output --threshold 12
+bin/UICompare replay output/UICompare-123456 --threshold 255
+```
+
+输出父目录默认为 `output`。退出码 0 表示完整比较，含检出变化的情况。2 表示部分完成或有单侧区域待复核，1 表示失败，130 表示收到中断并取消。Windows GUI 发行包可能没有控制台输出，建议通过桌面窗口操作。
+
 ## Windows x64 单文件构建
 
 构建机安装上述工具并确保可读取 Go 和 pnpm 依赖。运行下面的脚本会安装锁定的前端依赖，检查场景渲染、TypeScript、页面脚本和 Go 测试，最后编译 GUI 版 EXE。
@@ -36,7 +66,7 @@ go run .
 
 仅在脚本成功并打印 `Built` 后使用 `bin\UICompare.exe`。脚本显示实际字节数。构建失败时，输出目录可能保留旧文件。依赖下载失败时，请检查 `go env GOPROXY` 和 `pnpm config get registry` 是否能访问公司镜像。Windows 下需要 Wails 间接依赖 `github.com/go-ole/go-ole@v1.3.0`。
 
-目标机需要 Microsoft Edge WebView2 Runtime。当前包不携带 WebView2，不在启动时联网下载安装。内网环境缺少运行时时请由管理员部署。分发前在目标机确认启动、离线场景切换、窗口缩放和退出。仅有预览功能的程序体积不代表完整版本。
+目标机需要 Microsoft Edge WebView2 Runtime。当前包不携带 WebView2，不在启动时联网下载安装。内网环境缺少运行时时请由管理员部署。分发前在目标机确认启动、场景切换、窗口缩放、文件选择、任务取消、报告打开和退出。
 
 在已有前端产物的 macOS 上，可尝试交叉构建 Windows 版本。须先用 pnpm 生成 `frontend/dist`。
 
@@ -49,12 +79,13 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -mod=readonly -tags production 
 ## 测试与样例
 
 ```sh
-pnpm --dir frontend test
 pnpm --dir frontend build
+pnpm --dir frontend test
 node tests/probe.cjs
 go test -count=1 -tags production ./...
 go test -count=1 -run TestDevProxyKeepsScenarioAPI .
 go vet ./...
+git diff --check
 ```
 
 - [场景与验收基线](examples/README.md) 包含可离线打开的订单弹窗页面，以及迁移截图引擎时应复现的数值。

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'">
+<title>{{.Scenario}} · 离线对比</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:36px 4%;max-width:1440px;font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif;color:#17263d;overflow-wrap:anywhere}
+header{border-bottom:3px solid #2355c3;padding-bottom:20px}h1{font-size:26px;margin:.25em 0}h2{font-size:19px;margin:.3em 0}p,figure{margin:8px 0}small,figcaption,th{color:#596980}small{font-size:14px}strong{color:#2355c3}.warn{color:#a34316}
+article{padding:20px 0 30px;border-bottom:1px solid #c5cfdd}table{border-collapse:collapse;font-variant-numeric:tabular-nums;width:100%;font-size:14px}td,th{text-align:left;padding:7px 8px;border-bottom:1px solid #e2e7ee}th{background:#f5f7fa;font-weight:500}td:first-child{white-space:nowrap}
+.images{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:start}img{display:block;max-width:100%;outline:1px solid #d9e0eb;margin-top:6px}a{color:#2355c3}summary{cursor:pointer}pre{white-space:pre-wrap}details{margin:12px 0}code{font-size:14px}.table{overflow:auto}
+@media(max-width:700px){.images{grid-template-columns:1fr}body{padding:20px}}
+</style>
+<header>
+<small>UI Compare　/　离线对比　/　{{.Scenario}}</small>
+<h1>{{label .Verdict}} · {{label .Status}}</h1>
+{{if eq .ComparisonStatus "review"}}<p class="warn">有单侧区域待复核，疑似新增 {{.SingleCounts.added}} 项，疑似删除 {{.SingleCounts.removed}} 项，配对歧义 {{.SingleCounts.ambiguous}} 项。</p>{{end}}
+<p>{{len .Regions}} 个区域　RGB 单通道差值大于 {{.Threshold}} 时标记变化　{{with .IgnoreTime}}时间过滤 · {{label .}}{{end}}</p>
+<small>灰色表示缺块、遮挡或其他不可比范围。红色标记变化，点击图片查看原尺寸。判定仅适用于共同可比的像素与已记录的布局。视口与滚动区域可能包含同一处变化。</small>
+{{range .Errors}}<p class="warn">{{.}}</p>{{end}}
+{{range $side,$c:=.ScrollCoverage}}<p>{{label $side}}滚动区域完整覆盖 {{$c.Full}} / {{$c.Planned}}</p>{{end}}
+{{range $side,$frames:=.SkippedFrames}}{{if $frames}}
+<details><summary>{{label $side}}跳过 {{len $frames}} 个框架，不计入滚动区域覆盖率</summary>
+{{range $frames}}<p>框架 {{.Index}}　{{.Reason}}</p>{{end}}</details>{{end}}{{end}}
+{{range $side,$m:=.ValueMasks}}<p>{{label $side}}自定义遮挡共 {{$m.Count}} 条规则{{if $m.Dates}}，另含日期（编号 0）{{end}}。命中编号 {{$m.Hits}}，请核对灰色范围。</p>{{end}}
+{{range $a,$b:=.ManualPairs}}<p>手动配对 · 旧版 {{$a}} ↔ 新版 {{$b}}</p>{{end}}
+{{with .Precheck}}<details><summary>原任务的选区与确认记录</summary><pre>{{pretty .}}</pre></details>{{end}}
+</header>
+{{range $row:=.Regions}}
+<article>
+<h2>{{with .Single}}{{label .Category}}　{{label .Side}} {{.ID}}{{else}}{{.Key}}{{end}}</h2>
+<p>{{if .Changed}}<strong>{{.Changed}} 个变化像素</strong>　共同可比 {{.Comparable}} 像素{{else}}未进行像素判定{{end}}{{if .Layout}}　<strong>布局有变化</strong>{{end}}</p>
+{{range .Issues}}<p class="warn">{{.}}</p>{{end}}
+<div class="table"><table>
+<tr><th>版本</th><th>尺寸</th><th>分块</th><th>几何覆盖</th><th>共同可比</th><th>排除像素</th><th>其中冲突</th></tr>
+{{range $side:=sides}}{{with index $row.Sides $side}}
+<tr><td>{{label $side}}</td><td>{{index .Size 0}} × {{index .Size 1}}</td><td>{{.Tiles}}</td><td>{{percent .Coverage}}</td><td>{{if $row.Single}}待配对{{else}}{{percent .Comparable}}{{end}}</td><td>{{.Excluded}}</td><td>{{.Conflicts}}</td></tr>
+{{end}}{{end}}
+</table></div>
+{{range $side:=sides}}{{with index $row.Sides $side}}
+{{with .Fixed}}<p><small>{{label $side}}固定区覆盖 {{percent .Coverage}}　表头与底行 {{.Rows.Covered}} / {{.Rows.Total}}　固定列 {{.Columns.Covered}} / {{.Columns.Total}}　交叉区 {{.Corners.Covered}} / {{.Corners.Total}}</small></p>{{end}}
+{{if or .Bounds .Insets}}<small>{{label $side}}　{{if .Bounds}}位置及尺寸 {{.Bounds}}{{end}}　{{if .Insets}}固定边界 {{.Insets}}{{end}}</small>　{{end}}
+{{with .Attempts}}<details><summary>{{label $side}}采集轮次记录</summary><pre>{{pretty .}}</pre></details>{{end}}
+{{end}}{{end}}
+<div class="images">
+{{range $side:=sides}}{{with index $row.Sides $side}}<figure><figcaption>{{label $side}}</figcaption><a href="{{.Image}}"><img src="{{.Image}}" alt="{{label $side}}拼接图"></a></figure>{{end}}{{end}}
+{{with .Image}}<figure><figcaption>差异</figcaption><a href="{{.}}"><img src="{{.}}" alt="差异图"></a></figure>{{end}}
+</div>
+{{with .Boxes}}<p>{{len .}} 个差异框（左、上、宽、高）　<code>{{range .}}{{.}} {{end}}</code></p>{{end}}
+{{range .Details}}<p>局部对照　<code>{{.Box}}</code>　旧版 / 新版 / 差异</p>
+<div class="images">{{range .Files}}<a href="{{.}}"><img src="{{.}}" alt="局部对照"></a>{{end}}</div>
+{{end}}
+</article>
+{{end}}
+<p><a href="manifest.json">查看任务清单</a>　<small>{{.Run}}　{{.Engine}}　{{printf "%.2f" .Elapsed}} 秒　PNG 共 {{.EvidenceBytes}} 字节</small></p>
+</html>

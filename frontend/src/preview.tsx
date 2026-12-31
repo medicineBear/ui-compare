@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Offline } from './offline'
 
 type Target = { frames?: string[], selector?: string }
 type Region = Target & {
@@ -85,20 +86,27 @@ function Rules({ data }: { data: Scenario }) {
 export function App({ list }: { list: Scenario[] }) {
   const [data, select] = useState(list.find(s => s.scenario === 'orders-001') ?? list[0])
   const [json, setJSON] = useState(false)
+  const [offline, setOffline] = useState(false)
   return <>
     <aside>
       <div className="brand"><Mark/>UI Compare</div>
-      <nav aria-label="内置场景">
+      <nav aria-label="对比与场景">
+        <button className="offline-link" aria-current={offline ? 'page' : undefined} onClick={() => setOffline(true)}>
+          <svg viewBox="0 0 20 20" width="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6">
+            <path d="M10 1v18M7 4H3a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h4m6-12h4a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-4"/>
+          </svg>
+          <strong>离线对比</strong>
+        </button>
         <h2>内置场景</h2>
-        {list.map(s => <button key={s.scenario} aria-current={s === data ? 'page' : undefined}
-            onClick={() => select(s)}>
+        {list.map(s => <button key={s.scenario} aria-current={!offline && s === data ? 'page' : undefined}
+            onClick={() => { setOffline(false); select(s) }}>
           <strong>{titles[s.scenario] ?? s.scenario}</strong>
           <code>{s.scenario}</code>
         </button>)}
       </nav>
-      <footer>仅预览本地配置<br/>不会访问样例中的网址</footer>
+      <footer>本地处理，不上传文件<br/>不会访问样例中的网址</footer>
     </aside>
-    <main>
+    {offline ? <main className="offline"><Offline/></main> : <main>
       <header>
         <h1>场景预览</h1>
         <div className="switch" role="group" aria-label="显示方式">
@@ -107,7 +115,7 @@ export function App({ list }: { list: Scenario[] }) {
         </div>
       </header>
       <Preview key={data.scenario} data={data} json={json}/>
-    </main>
+    </main>}
   </>
 }
 

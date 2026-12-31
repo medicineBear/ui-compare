@@ -9,8 +9,8 @@ set "CGO_ENABLED=0"
 if not exist bin mkdir bin || goto fail
 echo [1/3] Building the frontend...
 call pnpm --dir frontend install --frozen-lockfile || goto fail
-call pnpm --dir frontend test || goto fail
 call pnpm --dir frontend build || goto fail
+call pnpm --dir frontend test || goto fail
 echo [2/3] Testing local examples and browser scripts...
 node tests\probe.cjs || goto fail
 go test -mod=readonly -count=1 -tags production ./... || goto fail
@@ -18,7 +18,7 @@ go test -mod=readonly -count=1 -run TestDevProxyKeepsScenarioAPI . || goto fail
 echo [3/3] Building Windows x64...
 go build -mod=readonly -tags production -trimpath -ldflags="-s -w -H windowsgui" -o bin\UICompare.exe . || goto fail
 for %%F in (bin\UICompare.exe) do echo Built: "%%~fF" (%%~zF bytes)
-echo Verify the preview on a Windows machine with WebView2 before distribution.
+echo Verify preview, offline comparison and reports on Windows with WebView2 before distribution.
 popd
 exit /b 0
 :fail

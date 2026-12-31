@@ -10,7 +10,7 @@ import (
 
 func TestEmbeddedAssets(t *testing.T) {
 	t.Setenv("FRONTEND_DEVSERVER_URL", "")
-	handler := assets()
+	handler := newOffline().assets()
 	index := httptest.NewRecorder()
 	handler.ServeHTTP(index, httptest.NewRequest("GET", "/", nil))
 	if index.Code != 200 {

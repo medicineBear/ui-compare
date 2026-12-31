@@ -61,3 +61,41 @@ pre { background: #f5f7fa; white-space: pre-wrap; margin-top: 24px; padding: 20p
   .url { min-height: 3.2em }
   dl > div { grid-template-columns: 116px 1fr }
 }
+
+nav .offline-link { display: flex; align-items: center; gap: 9px; margin-bottom: 24px }
+.offline fieldset { border: 0; padding: 0; min-width: 0; margin-block: 8px 22px }
+.offline .sides { margin: 16px 0 10px }
+.offline .hint { margin: 18px 0 12px }
+.option { display: grid; grid-template-columns: 108px 1fr; align-items: center; border-bottom: 1px solid var(--line); padding: 17px 0 }
+.option > label, .option > strong { font-weight: 600 }
+.picker, .threshold, .running, .actions, .simulation, .simulation label { display: flex; align-items: center; gap: 12px }
+.picker, .secondary, .threshold input { background: white; border: 1px solid #cbd4e1; border-radius: 7px; padding: 8px 12px }
+.picker { width: 100%; justify-content: space-between; color: var(--blue); text-align: left; font-size: 13px; min-width: 0 }
+.picker svg { flex: none }
+.picker .selected, .outcome code { color: var(--muted); overflow-wrap: anywhere }
+.sides .picker { margin-top: 14px }
+.threshold { font-size: 13px; color: var(--muted) }
+.threshold input { font: inherit; font-variant-numeric: tabular-nums; width: 82px; color: #17263d }
+.actions { justify-content: space-between; font-size: 13px; color: var(--muted) }
+.actions h2 { color: #17263d }
+.primary { background: var(--blue); border-radius: 7px; padding: 9px 22px; color: white; font-size: 14px; font-weight: 600 }
+.primary:hover:enabled { background: #153f9d }
+.secondary { color: var(--blue); font-weight: 600 }
+.secondary:hover:enabled, .picker:hover:enabled { background: #f4f7ff; border-color: var(--blue) }
+button:disabled { cursor: default; opacity: .6 }
+input, progress { accent-color: var(--blue) }
+.simulation { gap: 24px; padding: 24px 0 10px }
+.simulation svg { flex: none }
+.simulation p { margin: 6px 0 12px; color: var(--muted); font-size: 13px }
+.simulation label { gap: 6px; cursor: pointer }
+.simulation input { margin: 0 }
+.warning { color: #a34316; margin: 12px 0 0 }
+.warning button { color: var(--blue); text-decoration: underline }
+.outcome { padding: 16px 20px; margin-top: 24px; background: #f5f8fc; border-left: 3px solid #2355c3 }
+.outcome p { margin-top: 6px; font-variant-numeric: tabular-nums }
+.outcome code { display: block; margin-top: 5px; font-size: 12px }
+@media (max-width: 880px) {
+  .offline .switch button { padding-inline: 10px }
+  .option { grid-template-columns: 88px 1fr }
+  .simulation { gap: 16px }
+}
