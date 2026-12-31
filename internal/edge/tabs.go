@@ -32,10 +32,11 @@ type State struct {
 	Skipped   map[string]int `json:"skipped"`
 	Bound     *Pair          `json:"bound,omitempty"`
 	Notice    string         `json:"notice,omitempty"`
+	Probe     *Probe         `json:"probe,omitempty"`
 }
 
 type target struct {
-	TargetID, Type, Subtype, BrowserContextID, Title, URL string
+	TargetID, Type, Subtype, BrowserContextID, Title, URL, ParentFrameID string
 }
 
 type page struct {
@@ -102,10 +103,14 @@ func displayTitle(title string) string {
 
 func (s *session) list(targets []target) {
 	next := make(map[string]page)
+	remote := make(map[string][]string)
 	tabs := []Tab{}
 	skipped := map[string]int{}
 	total := 0
 	for _, t := range targets {
+		if t.Type == "iframe" && t.BrowserContextID == s.scope && t.TargetID != "" && t.ParentFrameID != "" {
+			remote[t.ParentFrameID] = append(remote[t.ParentFrameID], t.TargetID)
+		}
 		if t.Type != "page" || t.Subtype != "" || t.BrowserContextID != s.scope || t.TargetID == "" {
 			continue
 		}
@@ -131,6 +136,16 @@ func (s *session) list(targets []target) {
 	}
 	slices.SortFunc(tabs, func(a, b Tab) int { return a.Number - b.Number })
 	s.pages = next
+	for _, ids := range remote {
+		slices.Sort(ids)
+	}
+	for id := range s.inspected {
+		if !slices.Equal(s.remote[id], remote[id]) {
+			s.invalidateProbe()
+			break
+		}
+	}
+	s.remote = remote
 	s.state.Tabs, s.state.Total, s.state.Skipped = tabs, total, skipped
 }
 

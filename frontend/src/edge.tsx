@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { ProbeResult, type Probe } from './probe'
 
 type Tab = { key: string, number: number, title: string, origin: string }
 type Pair = { before: string, after: string }
@@ -9,10 +10,11 @@ export type EdgeState = {
   tabs: Tab[]
   skipped: Record<string, number>
   bound?: Pair
+  probe?: Probe
   notice?: string
   error?: string
 }
-type Action = 'launch' | 'connect' | 'refresh' | 'focus' | 'new' | 'bind' | 'unbind' | 'disconnect'
+type Action = 'launch' | 'connect' | 'refresh' | 'focus' | 'new' | 'bind' | 'unbind' | 'disconnect' | 'probe'
 type Run = (action: Action, body?: Record<string, string | number | boolean>) => void
 const empty = { before: '', after: '' }
 const sides = { before: '旧版', after: '新版' }
@@ -83,10 +85,11 @@ function Connection({ run, busy }: { run: Run, busy: string }) {
   </>
 }
 
-export function TabList({ state, pair, select, busy, run }: {
+export function TabList({ state, pair, select, busy, run, cancelProbe }: {
   state: EdgeState, pair: Pair, select: (value: Pair) => void, busy: boolean, run: Run
+  cancelProbe?: () => void
 }) {
-  const { tabs, bound } = state
+  const { tabs, bound, probe } = state
   const ready = pair.before && pair.after && pair.before !== pair.after
   return <>
     <div className="actions edge-tools">
@@ -120,7 +123,7 @@ export function TabList({ state, pair, select, busy, run }: {
       <p>专用上下文共 {state.total} 个普通标签页，可选 {tabs.length} 个。编号按首次识别顺序分配。</p>
       {Object.entries(state.skipped).map(([reason, count]) => <p key={reason}>{reason}　{count} 个</p>)}
     </details>
-    <div className="selection">
+    <div className={probe ? 'selection has-probe' : 'selection'}>
       {state.notice && <p role="status" className="warning">{state.notice}</p>}
       <div className="actions">
         <div className="pair">
@@ -131,13 +134,19 @@ export function TabList({ state, pair, select, busy, run }: {
           {!bound && <button disabled={busy || (!pair.before && !pair.after)}
             onClick={() => select({ before: pair.after, after: pair.before })}>交换</button>}
         </div>
-        {bound ? <button className="secondary" disabled={busy} onClick={() => run('unbind')}>解除绑定</button>
+        {bound ? <div className="probe-tools">
+          <button className="secondary" disabled={busy} onClick={() => run('unbind')}>解除绑定</button>
+          {cancelProbe ? <button className="secondary" onClick={cancelProbe}>取消探测</button> :
+            <button className="primary" disabled={busy} onClick={() => run('probe', bound)}>{probe ? '重新探测' : '探测页面'}</button>}
+        </div>
           : <button className="primary" disabled={busy || !ready} onClick={() => run('bind', pair)}>绑定标签页</button>}
       </div>
-      <p className="hint" role="status">{bound
-        ? '已绑定。关闭、跳转或刷新任一页面后需重新绑定。'
+      <p className="hint" role="status">{cancelProbe ? '正在探测已绑定页面和框架…' : bound
+        ? '已绑定。探测将只读检查两侧主页面和同源框架，额外来源需确认。不会滚动或截图。'
         : '每侧各选一个不同的标签页。绑定仅核对页面身份，不会截图。'}</p>
     </div>
+    {bound && probe && !cancelProbe && <ProbeResult report={probe} busy={busy}
+      approve={() => run('probe', { ...bound, key: probe.token!, confirmed: true })}/>}
   </>
 }
 
@@ -191,7 +200,8 @@ export function Edge() {
       : !state ? <p className="hint" role="status">正在读取连接状态…</p> : <>
         {state.error && <p className="warning" role="alert">{state.error}</p>}
         {state.connected
-          ? <TabList state={state} pair={pair} select={select} busy={!!busy} run={run}/>
+          ? <TabList state={state} pair={pair} select={select} busy={!!busy} run={run}
+            cancelProbe={busy === 'probe' ? () => post('cancel').catch(() => setFailed(true)) : undefined}/>
           : <Connection run={run} busy={busy}/>}
       </>}
   </>

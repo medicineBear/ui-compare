@@ -1,4 +1,4 @@
-(scope = null) => {
+(scope = null, summary = false) => {
   // 一次读取当前文档的开放 DOM，不触发滚动、点击或业务事件。
   const root = document.scrollingElement;
   const all = [];
@@ -40,6 +40,14 @@
     return scope.host ? anchor(scope.host)+' >> css='+sel : sel;
   }
   const frames = [], regions = [], sticky = [];
+  let password = false;
+  function shown(e) {
+    for (let a=e; a; a=a.parentElement || a.getRootNode().host) {
+      const s=getComputedStyle(a);
+      if (s.opacity==='0' || s.contentVisibility==='hidden') return false;
+    }
+    return true;
+  }
   const owners = new Map();
   function identity(e) {
     const k = attrs.find(a => token(e.getAttribute(a)));
@@ -57,11 +65,13 @@
     const isFrame = e.localName==='iframe' || e.localName==='frame';
     const w=e.clientWidth, h=e.clientHeight, sw=e.scrollWidth, sh=e.scrollHeight;
     const s=getComputedStyle(e);
-    const visible=!!(w && h && e.getClientRects().length &&
+    let visible=!!(w && h && e.getClientRects().length &&
       s.visibility!=='hidden' && s.visibility!=='collapse');
+    if (summary && e.localName==='input' && e.type==='password' && visible && shown(e))
+      password=true;
     if (s.position==='sticky' || s.position==='fixed') sticky.push(e);
     if (isFrame) {
-      frames.push({...identity(e),selector:anchor(e),visible});
+      frames.push(summary ? null : {...identity(e),selector:anchor(e),visible});
       continue;
     }
     const permits = v => /^(auto|scroll|overlay)$/.test(v) ||
@@ -69,7 +79,9 @@
     const axes=(sw>w && permits(s.overflowX) ? 'x' : '')+
       (sh>h && permits(s.overflowY) ? 'y' : '');
     if (!axes) continue;
-    const item = {...identity(e),selector:anchor(e),axes,visible,
+    if (summary && visible) visible=shown(e);
+    const identityFields = summary ? {} : {...identity(e),selector:anchor(e)};
+    const item = {...identityFields,axes,visible,
       kind:isRoot?'document':'element',viewport:[w,h],extent:[sw,sh],
       insets:[0,0,0,0],virtual:e.getAttribute('aria-rowcount')==='-1' ||
       /virtual|infinite-scroll/i.test(e.getAttribute('class') || '')};
@@ -120,5 +132,12 @@
       if (covered>=0.8*length) item.insets[i]=Math.max(item.insets[i],end);
     }
   }
+  if (summary) return {
+    ready:document.readyState==='complete', password, hosts:frames.length,
+    display:{width:innerWidth,height:innerHeight,dpr:devicePixelRatio,
+      scale:visualViewport?.scale || 1,language:navigator.language,
+      dark:matchMedia('(prefers-color-scheme: dark)').matches},
+    regions:regions.slice(0,500), truncated:regions.length>500,
+  };
   return {frames,regions};
 }

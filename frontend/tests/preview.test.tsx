@@ -93,3 +93,40 @@ test('绑定后锁定方向，刷新重排保留选择，身份失效不按同�
   assert.deepEqual(reconcile(pair, samePages, true), { before: '', after: '' })
   assert.deepEqual(reconcile({ before: '', after: '' }, bound, false), pair)
 })
+
+test('仅绑定后显示探测入口，探测过程可以取消', () => {
+  const pair = { before: 'a', after: 'b' }
+  const props = { pair, select: () => {}, run: () => {}, busy: false }
+  assert.doesNotMatch(renderToStaticMarkup(<TabList state={samePages} {...props}/>), /探测页面/)
+  const state = { ...samePages, bound: pair }
+  assert.match(renderToStaticMarkup(<TabList state={state} {...props}/>), /探测页面/)
+  const working = renderToStaticMarkup(<TabList state={state} {...props} busy cancelProbe={() => {}}/>)
+  assert.match(working, /取消探测/)
+  assert.doesNotMatch(working, /探测页面/)
+})
+
+test('探测结果区分来源确认、隐藏、空白、加载、密码框与显示环境差异', () => {
+  const pair = { before: 'a', after: 'b' }
+  const display = { width: 1024, height: 720, dpr: 2, scale: 1, language: 'zh-CN', dark: false }
+  const state: EdgeState = {
+    ...samePages, bound: pair,
+    probe: { at: 10000, token: 'opaque-proof',
+      before: { display, frames: [
+        { depth: 0, status: 'ok', password: true, regions: [
+          { kind: 'element', axes: 'xy', visible: true, virtual: false, viewport: [200, 80], extent: [400, 250], insets: [40, 20, 0, 0] },
+        ] },
+        { depth: 1, status: 'approval', source: 'https://extra.test' },
+        { depth: 1, status: 'hidden' }, { depth: 1, status: 'empty' },
+      ] },
+      after: { display: { ...display, width: 1200 }, frames: [
+        { depth: 0, status: 'ok' }, { depth: 1, status: 'loading' }, { depth: 1, status: 'blocked' },
+      ] },
+    },
+  }
+  const page = renderToStaticMarkup(<TabList state={state} pair={pair} select={() => {}} busy={false} run={() => {}}/>)
+  for (const label of ['旧版 · 框架 1', 'https://extra.test', '已隐藏', '确认空白', '加载中', '已阻止', '可见密码框', '视口大小不一致', '双向', '左 40 px', '上 20 px']) {
+    assert.ok(page.includes(label), label)
+  }
+  assert.match(page, /disabled=""[^>]*>确认来源并继续探测/)
+  assert.doesNotMatch(page, /opaque-proof|<iframe|<script|href=/)
+})

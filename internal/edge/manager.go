@@ -21,7 +21,7 @@ type Manager struct {
 	lifetime context.Context
 	stop     context.CancelFunc
 	active   *session
-	// A slow launch holds mu. Cancelling it must not wait for the CDP lock.
+	// Cancellation of a launch or probe must not wait for the CDP lock.
 	pendingMu sync.Mutex
 	pending   context.CancelFunc
 }
@@ -38,7 +38,7 @@ func (m *Manager) Shutdown() {
 	m.disconnect()
 }
 
-func (m *Manager) CancelConnect() {
+func (m *Manager) Cancel() {
 	m.pendingMu.Lock()
 	defer m.pendingMu.Unlock()
 	if m.pending != nil {
@@ -86,6 +86,8 @@ func (m *Manager) Do(parent context.Context, action string, req Request) (State,
 	timeout := 5 * time.Second
 	if action == "launch" {
 		timeout = 20 * time.Second
+	} else if action == "probe" {
+		timeout = 30 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
@@ -119,7 +121,29 @@ func (m *Manager) Do(parent context.Context, action string, req Request) (State,
 		}
 		return m.state(), errors.New("请先连接专用 Edge")
 	}
-	err := s.perform(ctx, action, req)
+	// Never interrupt a WebSocket read for a user cancellation. Stop between
+	// probe commands so that the bound tabs can be used again immediately.
+	var err error
+	if action == "probe" {
+		task, stopTask := context.WithTimeout(ctx, 25*time.Second)
+		m.pendingMu.Lock()
+		m.pending = stopTask
+		m.pendingMu.Unlock()
+		err = s.probe(ctx, task, req)
+		m.pendingMu.Lock()
+		m.pending = nil
+		m.pendingMu.Unlock()
+		if task.Err() != nil && err != errLost {
+			s.invalidateProbe()
+			err = errors.New("已取消探测")
+			if task.Err() == context.DeadlineExceeded {
+				err = errors.New("页面探测超时，请等待页面稳定后重试")
+			}
+		}
+		stopTask()
+	} else {
+		err = s.perform(ctx, action, req)
+	}
 	if err != errLost && s.dirty {
 		if s.clear(ctx, errChanged.Error()) == errLost {
 			err = errLost

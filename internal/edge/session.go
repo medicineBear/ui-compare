@@ -8,12 +8,16 @@ import (
 
 type session struct {
 	*protocol
-	scope    string
-	state    State
-	sequence int
-	pages    map[string]page
-	bound    []document
-	dirty    bool
+	scope     string
+	state     State
+	sequence  int
+	pages     map[string]page
+	bound     []document
+	dirty     bool
+	remote    map[string][]string
+	inspected map[string]bool
+	grants    map[frame]bool
+	revision  uint64
 }
 
 type document struct {
@@ -55,6 +59,10 @@ func (s *session) observe(sessionID, method string, params json.RawMessage) {
 			continue
 		}
 		switch method {
+		case "Page.frameAttached", "Page.frameDetached", "Page.frameNavigated", "Page.navigatedWithinDocument", "Page.frameStartedLoading":
+			s.invalidateProbe()
+		}
+		switch method {
 		case "Inspector.targetCrashed", "Inspector.detached", "Target.detachedFromTarget":
 			s.dirty = true
 		case "Page.frameNavigated":
@@ -72,15 +80,11 @@ func (s *session) observe(sessionID, method string, params json.RawMessage) {
 }
 
 func (s *session) document(ctx context.Context, d *document) error {
-	var tree struct {
-		FrameTree struct {
-			Frame struct{ ID, LoaderID, URL, URLFragment, UnreachableURL string }
-		}
-	}
-	if err := s.call(ctx, d.sessionID, "Page.getFrameTree", nil, &tree); err != nil {
+	tree, err := s.tree(ctx, d.sessionID)
+	if err != nil {
 		return err
 	}
-	f := tree.FrameTree.Frame
+	f := tree.Frame
 	if f.ID == "" || f.LoaderID == "" || f.UnreachableURL != "" || f.URL+f.URLFragment != d.address {
 		return errChanged
 	}
@@ -92,6 +96,7 @@ func (s *session) document(ctx context.Context, d *document) error {
 }
 
 func (s *session) clear(ctx context.Context, notice string) error {
+	s.invalidateProbe()
 	old := s.bound
 	s.bound = nil
 	s.dirty = false

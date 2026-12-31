@@ -164,6 +164,7 @@ func TestRejectUnsafeEndpoints(t *testing.T) {
 }
 
 type fakeBrowser struct {
+	probe        *fakeProbe
 	pageVersion  atomic.Int32
 	failSecond   atomic.Bool
 	closed       atomic.Bool
@@ -186,7 +187,10 @@ func (f *fakeBrowser) serve(w http.ResponseWriter, r *http.Request) {
 		var call struct {
 			ID                int
 			Method, SessionID string
-			Params            struct{ TargetID, SessionID string }
+			Params            struct {
+				TargetID, SessionID, FrameID string
+				ContextID                    int
+			}
 		}
 		if wsjson.Read(ctx, c, &call) != nil || f.disconnected.Load() {
 			return
@@ -211,7 +215,27 @@ func (f *fakeBrowser) serve(w http.ResponseWriter, r *http.Request) {
 			}
 		case "Page.enable":
 		case "Page.getFrameTree":
-			result["frameTree"] = map[string]any{"frame": map[string]any{"id": "main", "url": address, "loaderId": fmt.Sprint(f.pageVersion.Load())}}
+			if f.probe != nil {
+				result["frameTree"] = f.probe.tree(call.SessionID, address)
+			} else {
+				result["frameTree"] = map[string]any{"frame": map[string]any{"id": "main", "url": address, "loaderId": fmt.Sprint(f.pageVersion.Load())}}
+			}
+		case "Page.createIsolatedWorld":
+			if call.Params.FrameID == "child" {
+				f.probe.childWorlds.Add(1)
+				result["executionContextId"] = 2
+			} else {
+				result["executionContextId"] = 1
+			}
+		case "DOM.getFrameOwner":
+			result["backendNodeId"] = 3
+		case "DOM.resolveNode":
+			result["object"] = map[string]string{"objectId": "owner"}
+		case "Runtime.callFunctionOn":
+			result["result"] = map[string]any{"value": host{HasSrc: true}}
+		case "Runtime.releaseObject":
+		case "Runtime.evaluate":
+			result["result"] = map[string]any{"value": f.probe.evaluate(call.SessionID, call.Params.ContextID)}
 		case "Target.detachFromTarget":
 			f.detached.Add(1)
 		case "Browser.close":
@@ -330,7 +354,7 @@ func TestCancelConnecting(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("no discovery request")
 	}
-	m.CancelConnect()
+	m.Cancel()
 	select {
 	case err := <-result:
 		if err == nil || err.Error() != "已取消连接" {

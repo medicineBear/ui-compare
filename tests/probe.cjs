@@ -196,3 +196,46 @@ for (let i=0;i<10;i++) cellAt(0,180,50,20,{bottom:'0px'});
 const stickyResult=probe().regions.find(r=>r.selector==='.stickyGrid');
 assert.deepEqual(Array.from(stickyResult.insets),[100,40,50,0]);
 console.log('Sticky row, column and intersecting cells passed');
+
+// The desktop summary never reads labels, element identities or input values.
+const env = {
+  document, getComputedStyle:e=>e.style, innerWidth:1280, innerHeight:900,
+  devicePixelRatio:2, visualViewport:{scale:1}, navigator:{language:'zh-CN'},
+  matchMedia:()=>({matches:false})
+};
+document.readyState='complete';
+document.getElementById=()=>{throw Error('read a label')};
+const loginInput=add('input',root,120,24);
+loginInput.type='password';
+Object.defineProperty(loginInput,'value',{get(){throw Error('read input value')}});
+const summary=vm.runInNewContext(code,env)(null,true);
+assert.equal(summary.ready,true);
+assert.equal(summary.password,true);
+assert.equal(summary.display.width,1280);
+assert.equal(summary.hosts,3);
+assert.deepEqual(Array.from(summary.regions[1].insets),[40,100,0,0]);
+assert.doesNotMatch(JSON.stringify(summary),/selector|label|dynamic|已收款|role|\.grid/);
+const owner=vm.runInNewContext('('+fs.readFileSync(path.join(__dirname,'../internal/capture/scripts/owner.js'),'utf8')+')',env);
+const offscreen=add('iframe',root,200,100,200,100,{src:'https://example.test/'});
+offscreen.isConnected=true;
+offscreen.hasAttribute=()=>false;
+offscreen.getBoundingClientRect=()=>({top:4000,width:200,height:100});
+assert.equal(owner.call(offscreen).hidden,false);
+assert.equal(owner.call(offscreen).hasSrc,true);
+assert.doesNotMatch(JSON.stringify(owner.call(offscreen)),/example/);
+root.style.opacity='0';
+assert.equal(owner.call(offscreen).hidden,true);
+root.style.opacity='1';
+offscreen.clientHeight=0;
+assert.equal(owner.call(offscreen).hidden,true);
+const blankCode=fs.readFileSync(path.join(__dirname,'../internal/capture/scripts/empty.js'),'utf8');
+const blankDoc={URL:'about:blank',readyState:'complete',head:{attributes:[]},body:{attributes:[],textContent:''},
+  documentElement:{childElementCount:2,attributes:[]}};
+const isEmpty=()=>vm.runInNewContext(blankCode,{document:blankDoc});
+assert.equal(isEmpty(),true);
+blankDoc.body.textContent='data';
+assert.equal(isEmpty(),false);
+blankDoc.body.textContent='';
+blankDoc.body.childElementCount=1;
+assert.equal(isEmpty(),false);
+console.log('Read-only summary and frame scope checks passed');

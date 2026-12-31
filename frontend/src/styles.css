@@ -141,3 +141,33 @@ input, progress { accent-color: var(--blue) }
   .connect-edge svg { width: 106px }
   .tabs th:not(:first-child) { width: 58px }
 }
+
+.probe-tools { display: flex; gap: 8px }
+.probe-tools .primary { padding: 7px 14px }
+.selection.has-probe { position: static }
+.probe-result { border-top: 1px solid var(--line); padding-top: 20px; font-size: 13px }
+.probe-result .hint { margin: 8px 0 12px }
+.probe-result .sides { margin-top: 16px; align-items: start }
+.page-tree + .page-tree { border-left: 1px solid var(--line) }
+.page-tree:first-child .dot { background: var(--blue) }
+.page-tree:last-child .dot { background: #139684 }
+.page-tree .counts { margin: 7px 0 3px; font-weight: 600 }
+.page-tree .display, .frame { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums }
+.frame { padding-top: 12px; margin-top: 12px; border-top: 1px solid var(--line) }
+.frame-line { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 4px }
+.frame strong { color: #17263d }
+.frame strong span, .frame small { color: var(--muted); font-size: 12px; font-weight: 400 }
+.frame-status { background: #fff2de; color: #924617; border-radius: 4px; padding: 2px 6px; white-space: nowrap }
+.frame-status.ok { background: #e9f8f5; color: #136c5f }
+.frame-status.hidden, .frame-status.empty { background: #f0f3f7; color: var(--muted) }
+.frame code, .approval-panel code { font-size: 12px }
+.frame .warning, .region-list { margin-top: 6px }
+.region-list > div { margin-top: 6px; padding: 8px 10px; background: #f5f7fa; border-radius: 6px }
+.approval-panel { margin-top: 14px; padding: 14px 16px; background: #fff8ed; border-left: 3px solid #bb651c }
+.approval-panel p { margin-top: 5px }
+.approval-panel label { display: flex; align-items: center; gap: 6px; margin: 12px 0 }
+@media (max-width: 880px) {
+  .edge .pair { gap: 10px }
+  .probe-result .sides { grid-template-columns: minmax(0, 1fr) }
+  .page-tree + .page-tree { border-left: 0; border-top: 1px solid var(--line) }
+}
