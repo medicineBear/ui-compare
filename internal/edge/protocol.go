@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
@@ -91,6 +92,8 @@ func isEdge(product, agent string) bool {
 func (p *protocol) close() { _ = p.ws.CloseNow() }
 
 func (p *protocol) call(ctx context.Context, session, method string, params any, out any) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
 	p.next++
 	request := struct {
 		ID      int    `json:"id"`

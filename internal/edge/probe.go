@@ -36,16 +36,19 @@ type PageInfo struct {
 }
 
 type Probe struct {
-	Before PageInfo `json:"before"`
-	After  PageInfo `json:"after"`
-	Token  string   `json:"token,omitempty"`
-	At     int64    `json:"at"`
+	Before  PageInfo `json:"before"`
+	After   PageInfo `json:"after"`
+	Token   string   `json:"token,omitempty"`
+	At      int64    `json:"at"`
+	Review  string   `json:"review,omitempty"`
+	Blocked string   `json:"blocked,omitempty"`
 }
 
 func (s *session) invalidateProbe() {
 	s.revision++
 	s.inspected = nil
 	s.grants = nil
+	s.reviewed = nil
 	if s.state.Probe != nil {
 		s.state.Probe = nil
 		s.state.Notice = "框架已变化，请重新探测"
@@ -66,6 +69,37 @@ type scan struct {
 	checked       map[string][]frame
 	initialRemote map[string][]string
 	visited       map[string]bool
+	frames        []inspectedFrame
+	side          int
+}
+
+type inspectedFrame struct {
+	frame
+	sid                string
+	world, side, index int
+	status             string
+}
+
+func (s *session) beginScan(ctx, task context.Context, approved map[frame]bool) *scan {
+	return &scan{
+		session: s, ctx: ctx, task: task, revision: s.revision,
+		approved: approved, extra: make(map[frame]bool),
+		checked: make(map[string][]frame), visited: make(map[string]bool),
+		initialRemote: s.remote,
+	}
+}
+
+func (r *scan) detach(err error) error {
+	for _, sid := range r.attached {
+		if err == errLost {
+			break
+		}
+		if e := r.call(r.ctx, "", "Target.detachFromTarget", map[string]string{"sessionId": sid}, nil); e == errLost {
+			err = e
+		}
+	}
+	r.attached = nil
+	return err
 }
 
 func (s *session) probe(ctx, task context.Context, req Request) error {
@@ -84,22 +118,9 @@ func (s *session) probe(ctx, task context.Context, req Request) error {
 	}
 	s.invalidateProbe()
 	s.state.Notice = ""
-	run := scan{
-		session: s, ctx: ctx, task: task, revision: s.revision,
-		approved: approved, extra: make(map[frame]bool),
-		checked: make(map[string][]frame), visited: make(map[string]bool),
-		initialRemote: s.remote,
-	}
+	run := s.beginScan(ctx, task, approved)
 	result := &Probe{}
-	err := run.inspect(result)
-	for _, sid := range run.attached {
-		if err == errLost {
-			break
-		}
-		if e := s.call(ctx, "", "Target.detachFromTarget", map[string]string{"sessionId": sid}, nil); e == errLost {
-			err = e
-		}
-	}
+	err := run.detach(run.inspect(result))
 	if err != nil {
 		return err
 	}
@@ -114,9 +135,14 @@ func (s *session) probe(ctx, task context.Context, req Request) error {
 	if err = run.check(); err != nil {
 		return err
 	}
+	s.grants = run.extra
 	if run.pending {
 		result.Token = rand.Text()
-		s.grants = run.extra
+	} else if err := result.ready(); err != nil {
+		result.Blocked = err.Error()
+	} else {
+		result.Review = rand.Text()
+		s.reviewed = run.identities()
 	}
 	result.At = time.Now().UnixMilli()
 	s.inspected = run.visited
@@ -136,6 +162,7 @@ func (r *scan) check() error {
 
 func (r *scan) inspect(result *Probe) error {
 	for i, side := range []*PageInfo{&result.Before, &result.After} {
+		r.side = i
 		d := r.bound[i]
 		root, err := r.tree(r.ctx, d.sessionID)
 		if err != nil {
@@ -149,8 +176,16 @@ func (r *scan) inspect(result *Probe) error {
 			return err
 		}
 	}
+	return r.verifyFrames()
+}
+
+func (r *scan) verifyFrames() error {
 	// Check even the first page after the second has finished. OOPIF
 	// navigations may not have dispatched events on the parent session.
+	known := make(map[string]bool, len(r.frames))
+	for _, item := range r.frames {
+		known[item.ID] = true
+	}
 	for sid, frames := range r.checked {
 		tree, err := r.tree(r.ctx, sid)
 		if err != nil {
@@ -160,6 +195,15 @@ func (r *scan) inspect(result *Probe) error {
 			node := tree.find(f.ID)
 			if node == nil || node.Frame != f {
 				return errFrameChange
+			}
+			// An independent renderer may add a same-process child without a
+			// Page.frameAttached event on the top-level session.
+			if r.reviewed[f] == "ok" && !r.pending {
+				for _, child := range node.ChildFrames {
+					if !known[child.Frame.ID] {
+						return errFrameChange
+					}
+				}
 			}
 		}
 	}
@@ -240,6 +284,7 @@ func (r *scan) walk(side *PageInfo, sid string, node frameTree, h host, depth in
 		return err
 	}
 	world, err := r.isolated(r.ctx, sid, f)
+	item := inspectedFrame{frame: f, sid: sid, world: world, side: r.side, index: len(side.Frames)}
 	var data summary
 	if err == nil && depth > 0 && f.URL == "about:blank" && !h.HasSrc && !h.Srcdoc {
 		var empty bool
@@ -247,6 +292,8 @@ func (r *scan) walk(side *PageInfo, sid string, node frameTree, h host, depth in
 		if err == nil && empty {
 			row.Status = "empty"
 			row.Reason = "无 src 的空白文档"
+			item.status = row.Status
+			r.frames = append(r.frames, item)
 			side.Frames = append(side.Frames, row)
 			return nil
 		}
@@ -282,6 +329,8 @@ func (r *scan) walk(side *PageInfo, sid string, node frameTree, h host, depth in
 	row.Regions = data.Regions
 	row.Password = data.Password
 	row.Truncated = data.Truncated
+	item.status = row.Status
+	r.frames = append(r.frames, item)
 	side.Frames = append(side.Frames, row)
 	return r.children(side, sid, node, world, data.Hosts, main, row)
 }
@@ -323,6 +372,7 @@ func (r *scan) children(side *PageInfo, sid string, node frameTree, world, hosts
 			return err
 		}
 		if owner.Hidden {
+			r.frames = append(r.frames, inspectedFrame{frame: frame{ID: c.ID, ParentID: c.ParentID}, side: r.side, index: len(side.Frames), status: "hidden"})
 			side.Frames = append(side.Frames, FrameInfo{Depth: depth, Status: "hidden", Reason: "隐藏或零尺寸"})
 			continue
 		}

@@ -17,6 +17,7 @@ type session struct {
 	remote    map[string][]string
 	inspected map[string]bool
 	grants    map[frame]bool
+	reviewed  map[frame]string
 	revision  uint64
 }
 

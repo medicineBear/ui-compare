@@ -166,27 +166,35 @@ func (p *protocol) evaluate(ctx context.Context, sid string, world int, expressi
 // Resolve the actual DOM owner in its approved parent's isolated world.
 // No URL, CSS selector or same-title heuristic is used to join the two.
 func (p *protocol) owner(ctx context.Context, sid string, world int, id string) (host, error) {
-	var node struct{ BackendNodeID int }
-	if err := p.call(ctx, sid, "DOM.getFrameOwner", map[string]string{"frameId": id}, &node); err != nil {
+	object, err := p.ownerObject(ctx, sid, world, id, "")
+	if err != nil {
 		return host{}, err
-	}
-	var ref struct{ Object struct{ ObjectID string } }
-	if err := p.call(ctx, sid, "DOM.resolveNode", map[string]any{
-		"backendNodeId": node.BackendNodeID, "executionContextId": world,
-	}, &ref); err != nil {
-		return host{}, err
-	}
-	if ref.Object.ObjectID == "" {
-		return host{}, errCommand
 	}
 	var h host
-	err := p.jsValue(ctx, sid, "Runtime.callFunctionOn", map[string]any{
-		"objectId": ref.Object.ObjectID, "functionDeclaration": capture.Owner,
+	err = p.jsValue(ctx, sid, "Runtime.callFunctionOn", map[string]any{
+		"objectId": object, "functionDeclaration": capture.Owner,
 	}, &h)
 	if err != errLost {
-		if release := p.call(ctx, sid, "Runtime.releaseObject", map[string]string{"objectId": ref.Object.ObjectID}, nil); release == errLost {
+		if release := p.call(ctx, sid, "Runtime.releaseObject", map[string]string{"objectId": object}, nil); release == errLost {
 			return host{}, release
 		}
 	}
 	return h, err
+}
+
+func (p *protocol) ownerObject(ctx context.Context, sid string, world int, id, group string) (string, error) {
+	var node struct{ BackendNodeID int }
+	if err := p.call(ctx, sid, "DOM.getFrameOwner", map[string]string{"frameId": id}, &node); err != nil {
+		return "", err
+	}
+	var ref struct{ Object struct{ ObjectID string } }
+	if err := p.call(ctx, sid, "DOM.resolveNode", map[string]any{
+		"backendNodeId": node.BackendNodeID, "executionContextId": world, "objectGroup": group,
+	}, &ref); err != nil {
+		return "", err
+	}
+	if ref.Object.ObjectID == "" {
+		return "", errCommand
+	}
+	return ref.Object.ObjectID, nil
 }
