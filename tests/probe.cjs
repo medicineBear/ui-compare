@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const code = fs.readFileSync(path.join(__dirname, '../ui_compare/scripts/discover.js'), 'utf8');
+const code = fs.readFileSync(path.join(__dirname, '../internal/capture/scripts/discover.js'), 'utf8');
 function scope(host) {
   return {
     host, nodes: [],
@@ -56,7 +56,7 @@ const scoped=probe(modal);
 assert.equal(scoped.regions.length,1);
 assert.match(scoped.regions[0].selector, /dialog/);
 assert.equal(scoped.frames.length,1);
-const stateCode=fs.readFileSync(path.join(__dirname,'../ui_compare/scripts/dialog.js'),'utf8');
+const stateCode=fs.readFileSync(path.join(__dirname,'../internal/capture/scripts/dialog.js'),'utf8');
 let visibleDialogs=[];
 const select=vm.runInNewContext(stateCode,{
   document:{querySelectorAll:()=>visibleDialogs},innerWidth:1280,innerHeight:900
@@ -79,7 +79,7 @@ assert.equal(select({expected:active}),false);
 console.log('Dialog isolation and transition checks passed');
 
 // 仅比较时间值的范围，不把日期、周围文字、无效时间或普通 HH:mm 当成时钟。
-const timeScript=fs.readFileSync(path.join(__dirname,'../ui_compare/scripts/time_ranges.js'),'utf8');
+const timeScript=fs.readFileSync(path.join(__dirname,'../internal/capture/scripts/time_ranges.js'),'utf8');
 let extra=[];
 const clockText={data:'同步 2026-12-30 09:13:01 已处理 9:25:56 / 12:00 / 24:01:03 / 11:77:09 / 15:10:65'};
 const registry=new Map();
@@ -134,7 +134,7 @@ modal.isConnected=true;
 visibleDialogs=[modal];
 assert.equal(select({manual:modal,expected:chosen}),false);
 
-const pickerCode=fs.readFileSync(path.join(__dirname,'../ui_compare/scripts/picker.js'),'utf8');
+const pickerCode=fs.readFileSync(path.join(__dirname,'../internal/capture/scripts/picker.js'),'utf8');
 const listeners=new Map();
 const pickerWindow={addEventListener(key,fn,{signal}){
   listeners.set(key,fn);

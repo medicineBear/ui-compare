@@ -1,0 +1,63 @@
+:root {
+  font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  color: #17263d;
+  --muted: #596980;
+  --line: #e2e7ee;
+  --blue: #2355c3;
+}
+* { box-sizing: border-box }
+body, p, h1, h2, h3, ol, dl, dd, pre { margin: 0 }
+#root { display: grid; grid-template-columns: clamp(194px, 23vw, 260px) 1fr; height: 100vh }
+button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer }
+button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px }
+code, pre { font: 13px/1.6 ui-monospace, Consolas, monospace; overflow-wrap: anywhere }
+aside { display: flex; flex-direction: column; background: #f5f7fa; padding: 28px 16px; border-right: 1px solid var(--line); overflow: auto }
+.brand { display: flex; align-items: center; gap: 10px; padding-left: 10px; font-size: 19px; font-weight: 700; letter-spacing: -.6px }
+nav { margin: 42px 0 24px }
+nav h2, footer { padding: 0 14px; color: var(--muted); font-size: 12px }
+nav h2 { margin-bottom: 10px }
+nav button { display: block; width: 100%; padding: 12px 14px; margin: 3px 0; border-radius: 9px; text-align: left }
+nav button:hover { background: #eaeef4 }
+nav code { display: block; margin-top: 3px; font-size: 12px; color: var(--muted) }
+nav [aria-current] { background: #e3ebff; color: #1747b0 }
+nav [aria-current] code { color: var(--blue) }
+footer { margin-top: auto; line-height: 1.8 }
+main { padding: 26px clamp(24px, 4vw, 58px) 40px; overflow: auto; min-width: 0 }
+main > * { max-width: 1000px; margin-inline: auto }
+header, .section-title, h3, dd { display: flex; align-items: center }
+header { justify-content: space-between; border-bottom: 1px solid var(--line); padding-bottom: 21px }
+h1 { font-size: 22px; letter-spacing: -.4px }
+h2 { font-size: 16px }
+.switch { display: flex; background: #eff2f6; border-radius: 8px; padding: 3px }
+.switch button { padding: 4px 15px; border-radius: 6px; font-size: 13px; font-weight: 500; color: var(--muted) }
+.switch [aria-pressed=true] { background: white; color: #162d4d; box-shadow: 0 1px 3px #001b431f }
+.section-title { gap: 10px; margin-block: 24px 14px }
+.section-title span { background: #f0f3f7; color: var(--muted); border-radius: 5px; padding: 2px 7px; font-size: 12px }
+.sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border: 1px solid #d9e0eb; border-radius: 12px; overflow: hidden }
+section { padding: 18px 20px; min-width: 0 }
+.after { border-left: 1px solid var(--line) }
+h3 { font-size: 14px; gap: 8px }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: #6f8098 }
+.after .dot { background: #139684 }
+.url { display: block; margin-top: 6px }
+.path { border-top: 1px solid var(--line); margin-top: 15px; padding-top: 13px }
+.path p { color: var(--muted); font-size: 12px }
+ol { list-style: none; padding-left: 5px; margin-top: 7px }
+li { position: relative; padding: 3px 0 3px 17px; color: #48596f }
+li::before { content: ''; position: absolute; top: 10px; left: -4px; width: 6px; height: 6px; border: 1px solid #a3b0c3; background: #fff; border-radius: 50% }
+li:not(:last-child)::after { content: ''; position: absolute; left: -.5px; top: 18px; bottom: -10px; width: 1px; background: #bcc8d9 }
+.target { color: var(--blue) }
+.target::before { background: var(--blue); border-color: var(--blue) }
+.settings { margin-top: 26px; margin-bottom: 6px }
+dl > div { display: grid; grid-template-columns: 134px 1fr; font-size: 13px; padding: 10px 0; border-bottom: 1px solid #edf0f4 }
+dt, .hint { color: var(--muted) }
+dd { flex-wrap: wrap; gap: 4px 20px; min-width: 0 }
+.hint { line-height: 1.8; margin-top: 14px; font-size: 13px }
+pre { background: #f5f7fa; white-space: pre-wrap; margin-top: 24px; padding: 20px; border-radius: 10px }
+.message { grid-column: 1 / -1; place-self: center; text-align: center }
+.message button { margin-top: 12px; background: var(--blue); color: white; padding: 7px 16px; border-radius: 7px }
+@media (max-width: 880px) {
+  section { padding: 14px }
+  .url { min-height: 3.2em }
+  dl > div { grid-template-columns: 116px 1fr }
+}

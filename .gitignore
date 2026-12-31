@@ -1,15 +1,16 @@
-.venv/
-.uv-cache/
-__pycache__/
-*.py[cod]
+# 本地编译产物
+/bin/
+/frontend/dist/
+/frontend/dist-test/
+/frontend/node_modules/
+*.syso
+*.test
+*.tsbuildinfo
+*.log
 .DS_Store
+
+# 本地配置、凭据和采集数据
 .env*
 *.local.json
 .profiles/
 output/
-.pytest_cache/
-.ruff_cache/
-.venv-win-build/
-build/
-dist/
-UICompare.spec
