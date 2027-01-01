@@ -24,8 +24,13 @@ type desktop struct {
 }
 
 func newDesktop() *desktop {
+	return newDesktopAt(maskDirectory())
+}
+
+func newDesktopAt(root string) *desktop {
 	manager := edge.New()
-	return &desktop{offline: newOffline(), edge: manager, pairing: newPairing(), live: newLiveTasks(manager)}
+	folders := newReportFolders(root)
+	return &desktop{offline: newOffline(), edge: manager, pairing: newPairing(folders), live: newLiveTasks(manager, folders)}
 }
 
 func (d *desktop) shutdown() {

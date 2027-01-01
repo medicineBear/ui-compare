@@ -73,6 +73,11 @@ nav .tool-link + h2 { margin-top: 24px }
 .picker, .secondary, .threshold input { background: white; border: 1px solid #cbd4e1; border-radius: 7px; padding: 8px 12px }
 .picker { width: 100%; justify-content: space-between; color: var(--blue); text-align: left; font-size: 13px; min-width: 0 }
 .picker svg { flex: none }
+.output-settings { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; font-size: 13px }
+.output-settings .picker, .output-settings input[type=text] { flex: 1 1 200px; min-width: 0 }
+.output-settings .picker span:last-child { flex: none }
+.output-settings input[type=text] { font: inherit; border: 1px solid #cbd4e1; border-radius: 7px; padding: 8px 12px }
+.output-settings label { display: flex; gap: 5px; align-items: center }
 .picker .selected, .outcome code { color: var(--muted); overflow-wrap: anywhere }
 .sides .picker { margin-top: 14px }
 .threshold { font-size: 13px; color: var(--muted) }

@@ -8,7 +8,6 @@ import (
 	"maps"
 	"mime"
 	"net/http"
-	"os"
 	"strconv"
 
 	"ui-compare/internal/comparison"
@@ -34,13 +33,15 @@ type pairingState struct {
 }
 
 type pairRequest struct {
+	RunName  string `json:"runName"`
+	AutoOpen bool   `json:"autoOpen"`
 	Revision uint64 `json:"revision"`
 	Before   string `json:"before"`
 	After    string `json:"after"`
 }
 
-func newPairing() *pairing {
-	return &pairing{offline: newOffline(), pairs: map[string]string{}, previewSlot: make(chan struct{}, 1)}
+func newPairing(folders *reportFolders) *pairing {
+	return &pairing{offline: newReportTask(folders), pairs: map[string]string{}, previewSlot: make(chan struct{}, 1)}
 }
 
 func (p *pairing) routes(mux *http.ServeMux) {
@@ -80,7 +81,14 @@ func (p *pairing) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	switch action {
 	case "":
-	case "source", "output":
+		if !p.state.Running {
+			p.refreshOutput()
+		}
+	case "output", "default", "folder", "open":
+		if !p.reportAction(w, action) {
+			return
+		}
+	case "source":
 		p.picking = true
 		p.mu.Unlock()
 		path, err := p.pick(action)
@@ -93,19 +101,17 @@ func (p *pairing) serve(w http.ResponseWriter, r *http.Request) {
 		if path == "" {
 			break
 		}
-		if action == "source" {
-			catalog, err := comparison.OpenPairSource(path)
-			if err != nil {
-				http.Error(w, err.Error(), http.StatusBadRequest)
-				return
-			}
-			p.catalog = catalog
-			p.revision++
-			p.pairs = maps.Clone(catalog.Original)
-			p.viewed = map[string]map[string]bool{"before": {}, "after": {}}
+		catalog, err := comparison.OpenPairSource(path)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
 		}
+		p.catalog = catalog
+		p.revision++
+		p.pairs = maps.Clone(catalog.Original)
+		p.viewed = map[string]map[string]bool{"before": {}, "after": {}}
 		p.state.Paths[action] = path
-		p.state.Result, p.state.Error = nil, ""
+		p.state.Result, p.state.Error, p.state.OpenWarning = nil, "", ""
 	case "add", "remove", "reset":
 		next := maps.Clone(p.pairs)
 		switch action {
@@ -133,7 +139,7 @@ func (p *pairing) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		p.pairs = next
-		p.state.Result, p.state.Error = nil, ""
+		p.state.Result, p.state.Error, p.state.OpenWarning = nil, "", ""
 	case "run":
 		out := p.state.Paths["output"]
 		if out == "" {
@@ -145,27 +151,16 @@ func (p *pairing) serve(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
+		opts.Folder, err = p.runFolder(req.RunName)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		p.autoOpen = req.AutoOpen
 		p.start(opts)
 	case "cancel":
 		if p.cancel != nil {
 			p.cancel()
-		}
-	case "open":
-		if p.state.Result == nil || p.state.Error != "" {
-			http.Error(w, "没有可打开的新报告", http.StatusBadRequest)
-			return
-		}
-		report := p.state.Result.Report
-		if info, err := os.Lstat(report); err != nil || !info.Mode().IsRegular() {
-			http.Error(w, "新报告已移除或为链接", http.StatusBadRequest)
-			return
-		}
-		p.mu.Unlock()
-		err := p.open(report)
-		p.mu.Lock()
-		if err != nil {
-			http.Error(w, "请从保存目录手动打开新报告", http.StatusInternalServerError)
-			return
 		}
 	default:
 		http.NotFound(w, r)

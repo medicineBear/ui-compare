@@ -51,6 +51,16 @@ test('请求限定为已核对的绑定、范围、整数阈值和本次遮挡�
   }
 })
 
+test('连接前可设置输出，预览期间锁定已确认的目录', () => {
+  const html = render({ ...task, output: 'saved', outputWarning: '仅当前窗口' }, { connected: false } as EdgeState)
+  for (const text of ['saved', '恢复默认', '报告目录', '目录名称', '留空自动命名', '仅当前窗口']) assert.ok(html.includes(text))
+  assert.match(html, /type="checkbox" checked=""\/>自动打开报告/)
+  assert.doesNotMatch(html, /开始采集/)
+  const preview = render({ ...manual, destination: 'saved/测试 01' })
+  assert.match(preview, /saved\/测试 01/)
+  assert.doesNotMatch(preview, /目录名称|恢复默认|自动打开报告/)
+})
+
 test('手动预览按两侧相同比例显示，加载完成前不能确认，允许单侧重选', () => {
   const html = render(manual)
   for (const text of ['重选旧版', '重选新版', '新版选区仅部分可见', '放弃预览',

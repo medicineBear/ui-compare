@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strconv"
 	"sync"
@@ -21,6 +22,12 @@ type taskState struct {
 	Progress  comparison.Progress `json:"progress"`
 	Error     string              `json:"error,omitempty"`
 	Result    *summary            `json:"result,omitempty"`
+	outputState
+}
+
+type outputState struct {
+	OutputWarning string `json:"outputWarning,omitempty"`
+	OpenWarning   string `json:"openWarning,omitempty"`
 }
 
 type summary struct {
@@ -33,35 +40,52 @@ type summary struct {
 	Changed          int    `json:"changed"`
 }
 
-// One desktop window owns one task. Paths only enter through native dialogs.
+// Input paths only enter through native dialogs. Capture and pairing may
+// also reuse the previously selected parent or the default Reports directory.
 // The WebView cannot request arbitrary reads, writes or file launches.
 type offline struct {
-	mu      sync.Mutex
-	state   taskState
-	picking bool
-	closing bool
-	cancel  context.CancelFunc
-	done    chan struct{}
-	pick    func(string) (string, error)
-	open    func(string) error
+	mu       sync.Mutex
+	state    taskState
+	picking  bool
+	closing  bool
+	cancel   context.CancelFunc
+	done     chan struct{}
+	pick     func(string) (string, error)
+	open     func(string) error
+	folders  *reportFolders
+	autoOpen bool
 }
 
 var pickTitles = map[string]string{"before": "选择已脱敏的旧版 PNG", "after": "选择已脱敏的新版 PNG", "source": "选择含 before 和 after 的原任务目录", "output": "选择报告保存目录"}
 
 func newOffline() *offline {
-	return &offline{
+	o := &offline{
 		state: taskState{Paths: map[string]string{}, Mode: "images", Threshold: 12},
-		pick: func(field string) (string, error) {
-			dir := field == "source" || field == "output"
-			dialog := application.Get().Dialog.OpenFile().SetTitle(pickTitles[field]).
-				CanChooseFiles(!dir).CanChooseDirectories(dir).CanCreateDirectories(field == "output")
-			if !dir {
-				dialog.AddFilter("PNG", "*.png")
-			}
-			return dialog.PromptForSingleSelection()
-		},
-		open: func(path string) error { return application.Get().Browser.OpenFile(path) },
+		open:  func(path string) error { return application.Get().Browser.OpenFile(path) },
 	}
+	o.pick = func(field string) (string, error) {
+		dir := field == "source" || field == "output"
+		dialog := application.Get().Dialog.OpenFile().SetTitle(pickTitles[field]).
+			CanChooseFiles(!dir).CanChooseDirectories(dir).CanCreateDirectories(field == "output")
+		if !dir {
+			dialog.AddFilter("PNG", "*.png")
+		} else if o.folders != nil {
+			if path := o.state.Paths["output"]; path != "" {
+				if info, err := os.Lstat(path); err == nil && info.IsDir() {
+					dialog.SetDirectory(path)
+				}
+			}
+		}
+		return dialog.PromptForSingleSelection()
+	}
+	return o
+}
+
+func newReportTask(folders *reportFolders) *offline {
+	o := newOffline()
+	o.folders = folders
+	o.refreshOutput()
+	return o
 }
 
 func (o *offline) shutdown() {
@@ -158,7 +182,8 @@ func (o *offline) start(opts comparison.Options) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	o.cancel, o.done = cancel, done
-	o.state = taskState{Paths: o.state.Paths, Mode: opts.Mode, Threshold: opts.Threshold, Missing: opts.Missing, Running: true}
+	o.state = taskState{Paths: o.state.Paths, Mode: opts.Mode, Threshold: opts.Threshold, Missing: opts.Missing, Running: true,
+		outputState: outputState{OutputWarning: o.state.OutputWarning}}
 	go func() {
 		defer close(done)
 		defer cancel()
@@ -175,7 +200,7 @@ func (o *offline) start(opts comparison.Options) {
 			o.state.Error = err.Error()
 			return
 		}
-		o.state.Result = summarize(r)
+		o.finishReport(r)
 	}()
 }
 

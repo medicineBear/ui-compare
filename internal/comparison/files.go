@@ -13,6 +13,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
+	"unicode/utf8"
 )
 
 const maxJSONBytes = 16 << 20
@@ -20,6 +22,55 @@ const maxPNGBytes = 64 << 20
 
 var errWrite = errors.New("无法保存任务，请检查输出目录权限和磁盘空间")
 var errPNG = errors.New("PNG 缺失、损坏或超出单区 1200 万像素限制")
+
+// RunFolder is optional. Only the desktop's default Reports parent can be
+// created on demand. A disappeared explicit choice must never be recreated.
+type RunFolder struct {
+	Name         string
+	CreateParent bool
+}
+
+// Apply Windows device and component rules on every desktop platform.
+func (f RunFolder) Validate() error {
+	name := f.Name
+	base, _, _ := strings.Cut(name, ".")
+	base = strings.ToUpper(strings.TrimRight(base, " "))
+	invalid := errors.New("请填写单个目录名，避免系统保留名、非法字符、末尾空格或句点")
+	if !utf8.ValidString(name) || strings.TrimSpace(name) == "" || strings.HasSuffix(name, ".") ||
+		strings.HasSuffix(name, " ") || strings.ContainsAny(name, "/\\:*?\"<>|") ||
+		strings.IndexFunc(name, func(r rune) bool { return r < 32 }) >= 0 {
+		return invalid
+	}
+	switch base {
+	case "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$":
+		return invalid
+	}
+	if (strings.HasPrefix(base, "COM") || strings.HasPrefix(base, "LPT")) &&
+		utf8.RuneCountInString(base) == 4 && strings.Contains("123456789¹²³", base[3:]) {
+		return invalid
+	}
+	return nil
+}
+
+func (f RunFolder) create(base string) (string, error) {
+	if err := f.Validate(); err != nil {
+		return "", err
+	}
+	if f.CreateParent && os.MkdirAll(base, 0700) != nil {
+		return "", errWrite
+	}
+	if info, err := os.Lstat(base); err != nil || !info.IsDir() {
+		return "", errors.New("保存位置已不可用，请重新选择目录")
+	}
+	dir := filepath.Join(base, f.Name)
+	if err := os.Mkdir(dir, 0700); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return "", errors.New("同名文件或目录已存在，请更换目录名。已有报告未被覆盖")
+		}
+		return "", errWrite
+	}
+	return dir, nil
+}
 
 // Resolve existing ancestors before creating anything, even when output is
 // reached via a directory alias or does not yet exist.
@@ -58,6 +109,9 @@ func newRun(o Options) (string, error) {
 			}
 			parent = filepath.Dir(parent)
 		}
+	}
+	if o.Folder != nil {
+		return o.Folder.create(base)
 	}
 	if os.MkdirAll(base, 0700) != nil {
 		return "", errWrite

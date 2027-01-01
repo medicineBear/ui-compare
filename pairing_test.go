@@ -63,7 +63,7 @@ func desktopPairSource(t *testing.T) string {
 
 func TestDesktopPairing(t *testing.T) {
 	source, output := desktopPairSource(t), t.TempDir()
-	d := newDesktop()
+	d := newDesktopAt(t.TempDir())
 	t.Cleanup(d.shutdown)
 	p := d.pairing
 	p.pick = func(field string) (string, error) {
@@ -156,14 +156,19 @@ func TestDesktopPairing(t *testing.T) {
 	}
 	state("add", "R001", "R002", 200)
 	state("add", "R002", "R001", 200)
-	if !state("run", "", "", 200).Running {
-		t.Fatal("did not start recomputing")
-	}
+	api("POST", "/run", `{"revision":1,"runName":"../bad"}`, 400)
+	const named = `{"revision":1,"runName":"重算 01","autoOpen":true}`
+	api("POST", "/run", named, 200)
 	<-p.done
 	s = state("", "", "", 200)
 	if s.Running || s.Result == nil || s.Result.Verdict != "no_change" || s.Result.Comparable != 14 || s.Threshold != 18 {
 		t.Fatalf("invalid recomputation: %+v", s)
 	}
+	if opened != filepath.Join(output, "重算 01", "report.html") {
+		t.Fatal("did not automatically open the named recomputation")
+	}
+	api("POST", "/run", named, 400)
+	opened = ""
 	state("open", "", "", 200)
 	if opened != s.Result.Report || filepath.Dir(filepath.Dir(opened)) != output {
 		t.Fatal("opened a foreign report")
@@ -181,9 +186,13 @@ func TestDesktopPairing(t *testing.T) {
 	state("remove", "R001", "R002", 200)
 	state("remove", "R002", "R001", 200)
 	state("add", "R001", "R002", 400)
+	opened = ""
 	state("run", "", "", 200)
 	<-p.done
 	s = state("", "", "", 200)
+	if opened != "" || s.Result == nil || filepath.Dir(s.Result.Report) == source {
+		t.Fatal("unexpected automatic open or reused source")
+	}
 	if s.Result == nil || s.Result.ComparisonStatus != "review" || s.Result.Verdict != "unknown" || len(s.Pairs) != 0 {
 		t.Fatal("clearing pairs did not preserve unpaired evidence")
 	}

@@ -17,6 +17,7 @@ type CaptureOptions struct {
 	Access
 	capture.MaskOptions
 	Scope, Output string
+	Folder        *comparison.RunFolder
 	Threshold     int
 	Config        *capture.Config
 	Auto          bool
@@ -320,7 +321,8 @@ func (m *Manager) Capture(ctx context.Context, opts CaptureOptions, notify func(
 	if opts.Preview != nil {
 		defer m.Discard(opts.Preview)
 	}
-	return comparison.RunCapture(ctx, opts.Output, opts.Threshold, notify, func(ctx context.Context, dir string, update func(string, int) error) error {
+	dest := comparison.Options{Output: opts.Output, Folder: opts.Folder, Threshold: opts.Threshold}
+	return comparison.RunCaptureTo(ctx, dest, notify, func(ctx context.Context, dir string, update func(string, int) error) error {
 		return m.prepare(ctx, opts, dir, update)
 	})
 }

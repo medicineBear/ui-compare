@@ -15,6 +15,7 @@ type Options struct {
 	Mode           string
 	Before, After  string
 	Source, Output string
+	Folder         *RunFolder
 	Threshold      int
 	Missing        bool
 	// Nil keeps the original replay mapping. An empty map removes all pairs.

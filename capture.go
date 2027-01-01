@@ -7,6 +7,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"path/filepath"
 	"strconv"
 
 	"ui-compare/internal/capture"
@@ -15,7 +16,7 @@ import (
 )
 
 // Use a separate worker lock so cancellation and progress never queue behind
-// the Edge command stream. Native dialogs are the only source of output paths.
+// the Edge command stream. The WebView supplies only a single directory name.
 type liveTasks struct {
 	*offline
 	manager *edge.Manager
@@ -24,25 +25,29 @@ type liveTasks struct {
 	seen    map[string]bool
 }
 
-func newLiveTasks(m *edge.Manager) *liveTasks {
-	c := &liveTasks{offline: newOffline(), manager: m}
+func newLiveTasks(m *edge.Manager, folders *reportFolders) *liveTasks {
+	c := &liveTasks{offline: newReportTask(folders), manager: m}
 	c.state.Mode = "auto"
 	return c
 }
 
 type liveState struct {
-	Scope     string              `json:"scope"`
-	Output    string              `json:"output,omitempty"`
-	Threshold int                 `json:"threshold"`
-	Running   bool                `json:"running"`
-	Progress  comparison.Progress `json:"progress"`
-	Result    *summary            `json:"result,omitempty"`
-	Error     string              `json:"error,omitempty"`
-	Preview   *edge.Preview       `json:"preview,omitempty"`
+	outputState
+	Destination string              `json:"destination,omitempty"`
+	Scope       string              `json:"scope"`
+	Output      string              `json:"output,omitempty"`
+	Threshold   int                 `json:"threshold"`
+	Running     bool                `json:"running"`
+	Progress    comparison.Progress `json:"progress"`
+	Result      *summary            `json:"result,omitempty"`
+	Error       string              `json:"error,omitempty"`
+	Preview     *edge.Preview       `json:"preview,omitempty"`
 }
 
 type startCapture struct {
 	edge.Access
+	RunName   string `json:"runName"`
+	AutoOpen  bool   `json:"autoOpen"`
 	Scope     string `json:"scope"`
 	Threshold *int   `json:"threshold"`
 	capture.MaskOptions
@@ -94,7 +99,7 @@ func (c *liveTasks) serve(w http.ResponseWriter, r *http.Request) {
 			payload = &start
 		case "confirm", "discard", "repick":
 			payload = &choice
-		case "output", "open", "cancel":
+		case "output", "default", "folder", "open", "cancel":
 			payload = &empty
 		default:
 			http.NotFound(w, r)
@@ -114,25 +119,18 @@ func (c *liveTasks) serve(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "采集任务正忙", http.StatusConflict)
 		return
 	}
-	if choice != nil && (c.preview == nil || choice.Revision != c.preview.Revision) || c.preview != nil && (action == "run" || action == "output") {
+	if choice != nil && (c.preview == nil || choice.Revision != c.preview.Revision) || c.preview != nil && (action == "run" || action == "output" || action == "default") {
 		http.Error(w, "请刷新并核对当前选区", http.StatusConflict)
 		return
 	}
 	switch action {
-	case "output":
-		c.picking = true
-		c.mu.Unlock()
-		path, err := c.pick("output")
-		c.mu.Lock()
-		c.picking = false
-		if err != nil || c.closing {
-			http.Error(w, "无法打开目录选择窗口", http.StatusConflict)
-			return
+	case "":
+		if !c.state.Running && c.preview == nil {
+			c.refreshOutput()
 		}
-		if path != "" {
-			c.state.Paths["output"] = path
-			c.state.Result = nil
-			c.state.Error = ""
+	case "output", "default", "folder", "open":
+		if !c.reportAction(w, action) {
+			return
 		}
 	case "run":
 		if err := c.run(start); err != nil {
@@ -157,28 +155,20 @@ func (c *liveTasks) serve(w http.ResponseWriter, r *http.Request) {
 		c.manager.Discard(c.preview)
 		c.preview, c.seen, c.opts = nil, nil, edge.CaptureOptions{}
 		c.state.Error = ""
+		c.refreshOutput()
 	case "cancel":
 		if c.cancel != nil {
 			c.cancel()
 		}
-	case "open":
-		if c.state.Result == nil || c.state.Error != "" {
-			http.Error(w, "没有可打开的采集报告", http.StatusBadRequest)
-			return
-		}
-		path := c.state.Result.Report
-		c.mu.Unlock()
-		err := c.open(path)
-		c.mu.Lock()
-		if err != nil {
-			http.Error(w, "请从保存目录手动打开报告", http.StatusConflict)
-			return
-		}
 	}
 	s := c.state
+	var destination string
+	if c.preview != nil {
+		destination = filepath.Join(c.opts.Output, c.opts.Folder.Name)
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(liveState{Scope: s.Mode, Output: s.Paths["output"], Threshold: s.Threshold, Running: s.Running,
-		Progress: s.Progress, Error: s.Error, Result: s.Result, Preview: c.preview})
+		Progress: s.Progress, Error: s.Error, Result: s.Result, Preview: c.preview, outputState: s.outputState, Destination: destination})
 }
 
 func (c *liveTasks) run(req *startCapture) error {
@@ -201,7 +191,12 @@ func (c *liveTasks) run(req *startCapture) error {
 	if err != nil {
 		return err
 	}
-	c.work(edge.CaptureOptions{Access: req.Access, MaskOptions: masks, Threshold: *req.Threshold, Scope: req.Scope, Output: output}, "")
+	folder, err := c.runFolder(req.RunName)
+	if err != nil {
+		return err
+	}
+	c.autoOpen = req.AutoOpen
+	c.work(edge.CaptureOptions{Access: req.Access, MaskOptions: masks, Threshold: *req.Threshold, Scope: req.Scope, Output: output, Folder: folder}, "")
 	return nil
 }
 
@@ -211,7 +206,8 @@ func (c *liveTasks) work(opts edge.CaptureOptions, side string) {
 	c.cancel, c.done = cancel, done
 	old := c.preview
 	c.preview, c.seen, c.opts = nil, nil, edge.CaptureOptions{}
-	c.state = taskState{Paths: c.state.Paths, Running: true, Mode: opts.Scope, Threshold: opts.Threshold}
+	c.state = taskState{Paths: c.state.Paths, Running: true, Mode: opts.Scope, Threshold: opts.Threshold,
+		outputState: outputState{OutputWarning: c.state.OutputWarning}}
 	notify := func(p comparison.Progress) { c.mu.Lock(); c.state.Progress = p; c.mu.Unlock() }
 	go func() {
 		defer close(done)
@@ -242,7 +238,7 @@ func (c *liveTasks) work(opts edge.CaptureOptions, side string) {
 			return
 		}
 		if result != nil {
-			c.state.Result = summarize(result)
+			c.finishReport(result)
 		}
 	}()
 }

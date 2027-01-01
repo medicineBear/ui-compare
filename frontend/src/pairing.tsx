@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Outcome } from './offline'
+import { OutputSettings, useOutputDraft, type OutputAction, type OutputDraft, type OutputState } from './output'
 import './pairing.css'
 
 const labels = { before: '旧版', after: '新版' }
@@ -8,7 +9,7 @@ type Side = keyof typeof labels
 type Item = { id: string, category: keyof typeof categories, size: [number, number] }
 type Catalog = { threshold: number, items: Record<Side, Item[]> }
 type Pairs = Record<string, string>
-export type PairingState = {
+export type PairingState = OutputState & {
   paths: { source?: string, output?: string }
   catalog?: Catalog
   revision: number
@@ -19,15 +20,16 @@ export type PairingState = {
   error?: string
   result?: Parameters<typeof Outcome>[0]['result']
 }
-type Action = 'source' | 'output' | 'add' | 'remove' | 'reset' | 'run' | 'cancel' | 'open'
-type Change = (action: Action, before?: string, after?: string) => Promise<PairingState | undefined>
+type Action = 'source' | OutputAction | 'add' | 'remove' | 'reset' | 'run' | 'cancel' | 'open'
+type ChangeBody = { before?: string, after?: string } | OutputDraft
+type Change = (action: Action, body?: ChangeBody) => Promise<PairingState | undefined>
 type Preview = { endpoint: string, url?: string, partial?: boolean, error?: string }
 const endpoint = '/api/pairing'
 
-async function request(action?: Action, revision?: number, before?: string, after?: string): Promise<PairingState> {
+async function request(action?: Action, revision?: number, body?: ChangeBody): Promise<PairingState> {
   const response = await (action ? fetch(endpoint + '/' + action, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ revision, before, after }),
+    body: JSON.stringify({ revision, ...body }),
   }) : fetch(endpoint))
   if (!response.ok) throw new Error(await response.text())
   return response.json()
@@ -109,7 +111,7 @@ function PairEditor({ task, catalog, locked, change }: {
     after: items.after.findIndex(i => i.id === after),
   })
   async function edit(action: 'add' | 'remove' | 'reset', a?: string, b?: string) {
-    const next = await change(action, a, b)
+    const next = await change(action, { before: a, after: b })
     if (!next) return
     if (action === 'remove' && a && b) select(a, b)
     else choose(firstFree(items, next.pairs))
@@ -167,6 +169,7 @@ export function PairWorkspace({ task, busy, change }: {
   task?: PairingState, busy: boolean, change: Change
 }) {
   const locked = busy || !task || task.running
+  const settings = useOutputDraft()
   return <>
     <header>
       <h1>手动配对</h1>
@@ -178,11 +181,7 @@ export function PairWorkspace({ task, busy, change }: {
     {task?.catalog ? <>
       <code className="review-source">{task.paths.source}</code>
       <PairEditor key={task.revision} catalog={task.catalog} task={task} change={change} locked={locked}/>
-      <div className="option"><strong>保存目录</strong>
-        <button className="picker" disabled={locked} onClick={() => change('output')}>
-          {task.paths.output ? <span className="selected">{task.paths.output}</span> : '选择原任务之外的文件夹'}
-        </button>
-      </div>
+      <OutputSettings task={task} output={task.paths.output} disabled={locked} change={change} settings={settings}/>
       <div className="actions review-footer">
         {task.running ? <>
           <div className="running" role="status"><progress max={100} value={task.progress.percent}/>{task.progress.stage || '正在准备…'}</div>
@@ -190,11 +189,12 @@ export function PairWorkspace({ task, busy, change }: {
         </> : <>
           <span>{task.dirty ? '保留原任务和未配对的截图。' : '添加或解除配对后可重新对比。'}</span>
           <button className="primary" disabled={locked || !task.dirty || !task.paths.output}
-            onClick={() => change('run')}>重新对比</button>
+            onClick={() => change('run', settings.draft)}>重新对比</button>
         </>}
       </div>
       {task.error && <p role="alert" className="warning">{task.error}</p>}
       {task.result && <Outcome result={task.result} open={() => change('open')} disabled={busy}/>}
+      {task.result && task.openWarning && <p className="warning" role="alert">{task.openWarning}</p>}
     </> : <div className="review-empty">
       <svg viewBox="0 0 116 82" width="100" fill="none" strokeWidth="1.6" aria-hidden="true">
         <rect x="4" y="5" width="44" height="72" rx="5" stroke="#7795ce" fill="white"/>
@@ -230,11 +230,11 @@ export function Pairing() {
     return () => { active = false; clearTimeout(timer) }
   }, [busy, error, task])
 
-  async function change(action?: Action, before?: string, after?: string) {
+  async function change(action?: Action, body?: ChangeBody) {
     setBusy(true)
     setError('')
     try {
-      const next = await request(action, task?.revision, before, after)
+      const next = await request(action, task?.revision, body)
       setTask(next)
       return next
     } catch (e) {

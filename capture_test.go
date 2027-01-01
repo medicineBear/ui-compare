@@ -35,7 +35,7 @@ func liveRequest(t *testing.T, h http.Handler, action, body string, code int) li
 }
 
 func TestDesktopCaptureRequests(t *testing.T) {
-	d := newDesktop()
+	d := newDesktopAt(t.TempDir())
 	t.Cleanup(d.shutdown)
 	h := d.assets()
 	dir := t.TempDir()
@@ -64,6 +64,9 @@ func TestDesktopCaptureRequests(t *testing.T) {
 		t.Fatal("native selection not used")
 	}
 	const base = `{"before":"a","after":"b","confirmed":true,"review":"r","threshold":12,"scope":"manual","ignoreTime":"off","valueMasks":{"dates":false,"rules":["sensitive-value"]}}`
+	for _, name := range []string{"../sensitive-value", "CON.txt", "a."} {
+		liveRequest(t, h, "/run", strings.Replace(base, "{", `{"runName":"`+name+`",`, 1), 400)
+	}
 	for _, change := range [][2]string{{"true", "false"}, {"manual", "custom"}, {`"b"`, `"a"`}, {"12", "256"}, {"off", "invalid"}, {"sensitive-value", "{列}"}, {`"rules"`, `"other"`}, {`"review"`, `"path"`}} {
 		liveRequest(t, h, "/run", strings.Replace(base, change[0], change[1], 1), 400)
 	}
@@ -92,10 +95,10 @@ func TestLocalDesktopCapture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := newDesktop()
+	d := newDesktopAt(t.TempDir())
 	d.edge.Shutdown()
 	d.edge = manager
-	d.live = newLiveTasks(manager)
+	d.live = newLiveTasks(manager, d.live.folders)
 	defer d.shutdown()
 	dir := t.TempDir()
 	d.live.pick = func(string) (string, error) { return dir, nil }
@@ -104,7 +107,7 @@ func TestLocalDesktopCapture(t *testing.T) {
 	h := d.assets()
 	liveRequest(t, h, "/output", "{}", 200)
 	run := func(scope string) {
-		req := startCapture{Access: access, Scope: scope, Threshold: new(12)}
+		req := startCapture{Access: access, Scope: scope, Threshold: new(12), RunName: "订单 01", AutoOpen: true}
 		req.IgnoreTime = "off"
 		req.ValueMasks.Rules = []string{"sensitive-value"}
 		data, err := json.Marshal(req)
@@ -136,6 +139,9 @@ func TestLocalDesktopCapture(t *testing.T) {
 	if s := liveRequest(t, h, "", "", 200); s.Error == "" || s.Running || s.Preview != nil {
 		t.Fatal("cancel failed")
 	}
+	if files, err := os.ReadDir(dir); err != nil || len(files) != 0 || opened != "" {
+		t.Fatal("cancelled selection created or opened a report")
+	}
 	run("page")
 	select {
 	case <-d.live.done:
@@ -146,6 +152,10 @@ func TestLocalDesktopCapture(t *testing.T) {
 	if s.Error != "" || s.Running || s.Result == nil || s.Result.Status != "complete" || s.Result.Regions != 2 || s.Result.Changed < 800 || s.Result.Verdict != "changed" {
 		t.Fatalf("desktop capture failed: %s", s.Error)
 	}
+	if opened != filepath.Join(dir, "订单 01", "report.html") {
+		t.Fatal("did not automatically open the named result")
+	}
+	opened = ""
 	liveRequest(t, h, "/open", "{}", 200)
 	if opened != s.Result.Report || filepath.Dir(filepath.Dir(opened)) != dir {
 		t.Fatal("wrong report")

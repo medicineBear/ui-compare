@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { EdgeState } from './edge'
 import { defaultMasks, MaskSettings, type MaskOptions } from './masks'
 import { Outcome } from './offline'
+import { OutputSettings, useOutputDraft, type OutputAction, type OutputState } from './output'
 import './capture.css'
 
 const scopes = { auto: '自动识别', page: '整页', dialog: '仅当前弹窗', manual: '手动点选' }
@@ -34,10 +35,11 @@ type Preview = {
   warnings: string[]
   note?: string
 }
-export type CaptureState = {
+export type CaptureState = OutputState & {
   scope: Scope
   threshold: number
   output?: string
+  destination?: string
   running: boolean
   progress: { stage: string, percent: number }
   preview?: Preview
@@ -45,7 +47,7 @@ export type CaptureState = {
   result?: Parameters<typeof Outcome>[0]['result']
 }
 
-type Action = 'output' | 'run' | 'repick' | 'confirm' | 'discard' | 'cancel' | 'open'
+type Action = OutputAction | 'run' | 'repick' | 'confirm' | 'discard' | 'cancel' | 'open'
 type Change = (action: Action, body?: object) => void
 const endpoint = '/api/capture'
 
@@ -171,6 +173,7 @@ export function CaptureWorkspace({ task, access, busy, checking, change }: {
   const [threshold, setThreshold] = useState(String(task.threshold))
   const [masks, setMasks] = useState(defaultMasks)
   const [review, setReview] = useState('')
+  const settings = useOutputDraft()
   const confirmed = !!access && access.review === review
   const input = captureInput(access, { scope, threshold, masks, confirmed })
   const valid = validThreshold(threshold)
@@ -189,47 +192,49 @@ export function CaptureWorkspace({ task, access, busy, checking, change }: {
 
   return <>
     {task.error && <p className="warning" role="alert">{task.error}</p>}
+    {preview && task.destination && <p className="hint">保存到 <code>{task.destination}</code></p>}
     {preview ? <PreviewCheck key={preview.revision} preview={preview} current={!!access && preview.review === access.review}
       checking={checking} busy={busy} change={change}/> : <>
-      {access && <div className="capture-settings">
-        <div className="actions capture-scope">
-          <h2>采集范围</h2>
-          <div className="switch" role="group" aria-label="采集范围">
-            {(Object.keys(scopes) as Scope[]).map(key =>
-              <button key={key} disabled={busy} aria-pressed={scope === key} onClick={() => setScope(key)}>{scopes[key]}</button>)}
+      <div className="capture-settings">
+        {access && <>
+          <div className="actions capture-scope">
+            <h2>采集范围</h2>
+            <div className="switch" role="group" aria-label="采集范围">
+              {(Object.keys(scopes) as Scope[]).map(key =>
+                <button key={key} disabled={busy} aria-pressed={scope === key} onClick={() => setScope(key)}>{scopes[key]}</button>)}
+            </div>
           </div>
-        </div>
-        <p className="hint">{hints[scope]}</p>
-        <div className="option"><strong>遮挡设置</strong>
-          <MaskSettings value={masks} disabled={busy} onChange={setMasks}/>
-        </div>
-        <div className="option">
-          <label htmlFor="capture-threshold">差异阈值</label>
-          <div className="threshold">
-            <input type="number" id="capture-threshold" min={0} max={255} disabled={busy} value={threshold}
-              aria-invalid={!valid} onChange={e => setThreshold(e.target.value)}/>
-            <span className={valid ? '' : 'warning'}>{valid ? '任一 RGB 通道差值超过此值时计为变化' : '请输入 0 到 255 之间的整数'}</span>
+          <p className="hint">{hints[scope]}</p>
+          <div className="option"><strong>遮挡设置</strong>
+            <MaskSettings value={masks} disabled={busy} onChange={setMasks}/>
           </div>
-        </div>
-        <div className="option"><strong>保存目录</strong>
-          <button className="picker" aria-label="选择采集报告保存目录" disabled={busy} onClick={() => change('output')}>
-            {task.output ? <span className="selected">{task.output}</span> : '选择文件夹'}
-          </button>
-        </div>
-        <p className="hint">输入控件默认遮挡，其他业务文字可能保存在本机报告中。采集会自动滚动并尝试恢复位置。</p>
-        <div className="actions capture-actions">
-          <label><input type="checkbox" disabled={busy} checked={confirmed}
-            onChange={e => setReview(e.target.checked ? access.review : '')}/>
-            我已核对两侧业务记录，并获准采集上述页面和框架</label>
-          <button className="primary" disabled={busy || !input || !task.output}
-            onClick={() => { if (input) { setReview(''); change('run', input) } }}>
-            {scope === 'manual' ? '开始点选' : '开始采集'}
-          </button>
-        </div>
-      </div>}
+          <div className="option">
+            <label htmlFor="capture-threshold">差异阈值</label>
+            <div className="threshold">
+              <input type="number" id="capture-threshold" min={0} max={255} disabled={busy} value={threshold}
+                aria-invalid={!valid} onChange={e => setThreshold(e.target.value)}/>
+              <span className={valid ? '' : 'warning'}>{valid ? '任一 RGB 通道差值超过此值时计为变化' : '请输入 0 到 255 之间的整数'}</span>
+            </div>
+          </div>
+        </>}
+        <OutputSettings task={task} output={task.output} disabled={busy} change={change} settings={settings}/>
+        {access && <>
+          <p className="hint">输入控件默认遮挡，其他业务文字可能保存在本机报告中。采集会自动滚动并尝试恢复位置。</p>
+          <div className="actions capture-actions">
+            <label><input type="checkbox" disabled={busy} checked={confirmed}
+              onChange={e => setReview(e.target.checked ? access.review : '')}/>
+              我已核对两侧业务记录，并获准采集上述页面和框架</label>
+            <button className="primary" disabled={busy || !input || !task.output}
+              onClick={() => { if (input) { setReview(''); change('run', { ...input, ...settings.draft }) } }}>
+              {scope === 'manual' ? '开始点选' : '开始采集'}
+            </button>
+          </div>
+        </>}
+      </div>
       {result && <div className="capture-result">
         <h2>上次采集结果 · {scopes[task.scope]}</h2>
         <Outcome result={result} disabled={busy} open={() => change('open')}/>
+        {task.openWarning && <p className="warning" role="alert">{task.openWarning}</p>}
         {result.comparisonStatus === 'review' && <p className="hint">可在侧栏「手动配对」选择新报告所在的任务目录，复核单侧截图。</p>}
       </div>}
     </>}

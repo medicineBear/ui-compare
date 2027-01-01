@@ -23,10 +23,14 @@ func Run(ctx context.Context, o Options, notify func(Progress)) (*Result, error)
 type Produce func(ctx context.Context, dir string, update func(string, int) error) error
 
 func RunCapture(ctx context.Context, output string, threshold int, notify func(Progress), produce Produce) (*Result, error) {
+	return RunCaptureTo(ctx, Options{Output: output, Threshold: threshold}, notify, produce)
+}
+
+func RunCaptureTo(ctx context.Context, dest Options, notify func(Progress), produce Produce) (*Result, error) {
 	if produce == nil {
 		return nil, errors.New("缺少采集任务")
 	}
-	return runTask(ctx, Options{Mode: "capture", Output: output, Threshold: threshold}, notify, produce)
+	return runTask(ctx, Options{Mode: "capture", Output: dest.Output, Folder: dest.Folder, Threshold: dest.Threshold}, notify, produce)
 }
 
 func runTask(ctx context.Context, o Options, notify func(Progress), produce Produce) (*Result, error) {

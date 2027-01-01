@@ -27,6 +27,7 @@ const page = (state: PairingState) => renderToStaticMarkup(
 test('手动配对保留原阈值，选中尚未使用的两侧区域', () => {
   const html = page(task)
   assert.match(html, /原报告阈值 20/)
+  for (const text of ['destination', '目录名称', '恢复默认', '报告目录', '自动打开报告']) assert.ok(html.includes(text))
   assert.match(html, /疑似新增/)
   assert.match(html, /疑似删除/)
   assert.match(html, /配对歧义/)
@@ -52,6 +53,7 @@ test('解除全部配对后允许重算，任务进行中能取消，保留待�
   assert.match(page({ ...cleared, paths: { source: 'old' } }), /disabled=""[^>]*>重新对比/)
   const running = page({ ...cleared, running: true, progress: { stage: '准备证据', percent: 25 } })
   assert.match(running, /取消重算/)
+  assert.match(running, /id="run-name"[^>]*disabled=""/)
   assert.match(running, /准备证据/)
   const report = page({ ...cleared, result: { status: 'partial', comparisonStatus: 'review', verdict: 'unknown',
     report: 'output/report.html', regions: 4, comparable: 0, changed: 0 } })
