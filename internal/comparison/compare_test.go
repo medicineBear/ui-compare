@@ -139,6 +139,43 @@ func fixture(t *testing.T, edit func(string, *snapshot, *region)) string {
 	return dir
 }
 
+func TestPNGInputsRejectPDF(t *testing.T) {
+	// A blank 4 x 3 pt page, matching the fixture dimensions. Both import
+	// paths must check the payload even when the file has a PNG extension.
+	const pdf = "%PDF-1.4\n" +
+		"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n" +
+		"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n" +
+		"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 4 3] /Resources << >> >>\nendobj\n" +
+		"xref\n0 4\n0000000000 65535 f\r\n0000000009 00000 n\r\n0000000058 00000 n\r\n0000000115 00000 n\r\n" +
+		"trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n199\n%%EOF\n"
+	src := fixture(t, func(folder string, s *snapshot, _ *region) {
+		path := filepath.Join(folder, "tile.png")
+		if s.Side == "before" {
+			must(t, os.WriteFile(path, []byte(pdf), 0600))
+		} else {
+			must(t, savePNG(path, solid(4, 3, white)))
+		}
+	})
+	before := filepath.Join(src, "before", "tile.png")
+	for _, opts := range []Options{
+		{Mode: "images", Before: before, After: filepath.Join(src, "after", "tile.png")},
+		{Mode: "replay", Source: src},
+	} {
+		t.Run(opts.Mode, func(t *testing.T) {
+			opts.Output = t.TempDir()
+			r, err := Run(t.Context(), opts, nil)
+			if err != errPNG || r == nil || r.Status != "failed" || r.Verdict != "unknown" || len(r.Regions) != 0 {
+				t.Fatalf("unexpected result: %+v, %v", r, err)
+			}
+			files, err := os.ReadDir(filepath.Join(r.Dir, "before"))
+			must(t, err)
+			if len(files) != 0 || read(t, before) != pdf {
+				t.Fatal("rejected input was copied or modified")
+			}
+		})
+	}
+}
+
 func TestFixedAndLegacy(t *testing.T) {
 	for _, included := range []bool{true, false} {
 		dir := fixture(t, func(folder string, s *snapshot, e *region) {
