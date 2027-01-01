@@ -216,11 +216,13 @@ UI Compare 用于在本机对比新旧界面。可以从专用 Edge 采集两侧
 | 10.5 | 保留选区与配对记录 | 普通重放复制已有的选区确认与一对一人工配对记录，沿用原有配对关系。 | 已接通 |
 | 10.6 | 离线模拟验证 | 在内存生成固定表头下的合成订单正文，每侧 16 块，包含一处 40 × 20 的颜色变化。 | 已接通 |
 | 10.7 | 缺块模拟 | 勾选缺块后，新版缺少第 2 行第 2 块，报告显示部分完成和灰色缺失范围。 | 已接通 |
-| 10.8 | 双 PDF 对比 | 新增需求已暂停，当前桌面和命令行均无双 PDF 导入与对比入口。 | 未接入 |
+| 10.8 | 双 PDF 对比 | [原版核查](offline-pdf.md)未发现双 PDF 对比。此新增需求已暂停。桌面和命令行均无 PDF 入口，不能用改名为 PNG 的 PDF 进行比较。 | 未接入 |
 
-**关键代码**　[offline.tsx](../frontend/src/offline.tsx) · [offline.go](../offline.go) · [files.go](../internal/comparison/files.go) · [compare.go](../internal/comparison/compare.go)
+**关键代码**　[offline.tsx](../frontend/src/offline.tsx) · [offline.go](../offline.go) · [cli.go](../cli.go) · [files.go](../internal/comparison/files.go) · [compare.go](../internal/comparison/compare.go) · [输入格式回归](../internal/comparison/compare_test.go)
 
 **最小验证**　用同一张已脱敏 PNG 做双图对比，确认可比范围内无变化。以阈值 255 分别重放完整和缺块模拟任务，前者应显示可比范围内无变化，后者应显示结论待定，原任务均保持不变。
+
+**10.8 输入边界**　运行 `go test -count=1 -run '^TestPNGInputsRejectPDF$' ./internal/comparison`，确认双图导入和快照重放都拒绝伪装成 PNG 的合成 PDF，结论为 `unknown`。该测试只验证拒绝行为。
 
 ### 11 命令行与自动化
 
