@@ -121,7 +121,11 @@ func readPNG(path string) (*image.RGBA, error) {
 		return nil, errPNG
 	}
 	defer f.Close()
-	data, _, err := pngBytes(f)
+	return decodePNG(f)
+}
+
+func decodePNG(r io.Reader) (*image.RGBA, error) {
+	data, _, err := pngBytes(r)
 	if err != nil {
 		return nil, err
 	}
@@ -160,18 +164,25 @@ func record(root *os.Root, name string, optional bool, target any) ([]byte, erro
 	return b, nil
 }
 
-func copyTile(folder *os.Root, dir string, t tile, e *region) error {
-	name := t.File
+func openTile(folder *os.Root, name string) (*os.File, error) {
 	if !tileName(name) {
-		return errors.New("分块路径无效")
+		return nil, errors.New("分块路径无效")
 	}
 	info, err := folder.Lstat(name)
 	if err != nil || !info.Mode().IsRegular() {
-		return errors.New("分块缺失或为链接")
+		return nil, errors.New("分块缺失或为链接")
 	}
 	file, err := folder.Open(name)
 	if err != nil {
-		return errPNG
+		return nil, errPNG
+	}
+	return file, nil
+}
+
+func copyTile(folder *os.Root, dir string, t tile, e *region) error {
+	file, err := openTile(folder, t.File)
+	if err != nil {
+		return err
 	}
 	defer file.Close()
 	data, cfg, err := pngBytes(file)
@@ -181,7 +192,7 @@ func copyTile(folder *os.Root, dir string, t tile, e *region) error {
 	if t.X < 0 || t.Y < 0 || t.X > e.Size[0]-cfg.Width || t.Y > e.Size[1]-cfg.Height {
 		return errors.New("分块坐标超出画布")
 	}
-	return writeFile(filepath.Join(dir, name), data)
+	return writeFile(filepath.Join(dir, t.File), data)
 }
 
 // Copy only v1 records and the tiles they reference. Never copy arbitrary

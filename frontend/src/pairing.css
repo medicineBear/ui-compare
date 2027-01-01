@@ -1,0 +1,22 @@
+.pairing .review-empty { display: flex; gap: 28px; align-items: center; margin-top: 24px; padding: 28px; background: #f5f7fa; border-radius: 10px }
+.pairing .review-empty svg { flex: none }
+.pairing .review-empty .hint { margin-top: 6px; max-width: 31em }
+.review-source { display: block; font-size: 12px; color: var(--muted); margin-top: 8px }
+.review-controls { margin-top: 22px; margin-bottom: 10px }
+.review-controls label { display: flex; align-items: center; gap: 5px; cursor: pointer }
+.review-controls h2 span, .pairing h3 span:not(.dot) { font-size: 12px; font-weight: 400; color: var(--muted); margin-left: 6px }
+.pairing .sides .before .dot { background: var(--blue) }
+.pairing select { display: block; width: 100%; margin: 10px 0; padding: 6px; background: white; color: #17263d; border: 1px solid #cbd4e1; border-radius: 6px; font: inherit; font-size: 13px }
+.review-image { display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; overflow: auto; height: 200px; font-size: 13px; background: #edf0f4; color: var(--muted) }
+.review-image.actual { display: block }
+.review-image img { display: block; height: auto; margin: auto }
+.review-image p { padding: 10px }
+.pairing .sides .warning { font-size: 12px }
+.review-add, .review-footer { margin: 12px 0 18px }
+.review-add button, .review-footer button { flex: none }
+.review-links { border-block: 1px solid var(--line); max-height: 150px; overflow: auto }
+.review-links .actions + .actions { border-top: 1px solid var(--line) }
+.review-links .actions > :first-child { color: #17263d; text-align: left; padding: 9px; flex: 1; overflow-wrap: anywhere }
+.review-links .actions > :first-child:is(:hover,[aria-pressed=true]) { color: var(--blue); background: #eef4ff }
+.review-link { color: var(--blue); padding: 6px 8px }
+.review-link:hover:enabled { text-decoration: underline }

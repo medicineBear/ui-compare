@@ -193,6 +193,12 @@ func (c *canvas) add(ctx context.Context, t tile, im *image.RGBA) error {
 }
 
 func assemble(ctx context.Context, folder string, e *region) (*canvas, error) {
+	return assembleWith(ctx, e, func(name string) (*image.RGBA, error) {
+		return readPNG(filepath.Join(folder, name))
+	})
+}
+
+func assembleWith(ctx context.Context, e *region, read func(string) (*image.RGBA, error)) (*canvas, error) {
 	fixed, err := fixedAreas(e)
 	if err != nil {
 		return nil, err
@@ -212,7 +218,7 @@ func assemble(ctx context.Context, folder string, e *region) (*canvas, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		im, err := readPNG(filepath.Join(folder, t.File))
+		im, err := read(t.File)
 		if err != nil {
 			return nil, err
 		}

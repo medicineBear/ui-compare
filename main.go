@@ -19,15 +19,17 @@ var frontend embed.FS
 type desktop struct {
 	offline *offline
 	edge    *edge.Manager
+	pairing *pairing
 }
 
 func newDesktop() *desktop {
-	return &desktop{offline: newOffline(), edge: edge.New()}
+	return &desktop{offline: newOffline(), edge: edge.New(), pairing: newPairing()}
 }
 
 func (d *desktop) shutdown() {
 	d.edge.Shutdown()
 	d.offline.shutdown()
+	d.pairing.shutdown()
 }
 
 func (d *desktop) assets() http.Handler {
@@ -35,6 +37,7 @@ func (d *desktop) assets() http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /api/scenarios", scenarioHandler(samples))
 	d.offline.routes(mux)
+	d.pairing.routes(mux)
 	maskRoutes(mux)
 	mux.HandleFunc("GET /api/edge", d.edgeRequest)
 	mux.HandleFunc("POST /api/edge/{action}", d.edgeRequest)

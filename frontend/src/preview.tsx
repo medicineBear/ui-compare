@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Offline } from './offline'
 import { Edge } from './edge'
+import { Pairing } from './pairing'
 
 type Target = { frames?: string[], selector?: string }
 type Region = Target & {
@@ -87,7 +88,7 @@ function Rules({ data }: { data: Scenario }) {
 export function App({ list }: { list: Scenario[] }) {
   const [data, select] = useState(list.find(s => s.scenario === 'orders-001') ?? list[0])
   const [json, setJSON] = useState(false)
-  const [view, setView] = useState<'preview' | 'edge' | 'offline'>('preview')
+  const [view, setView] = useState<'preview' | 'edge' | 'offline' | 'pairing'>('preview')
   return <>
     <aside>
       <div className="brand"><Mark/>UI Compare</div>
@@ -104,6 +105,13 @@ export function App({ list }: { list: Scenario[] }) {
           </svg>
           <strong>离线对比</strong>
         </button>
+        <button className="tool-link" aria-current={view === 'pairing' ? 'page' : undefined} onClick={() => setView('pairing')}>
+          <svg viewBox="0 0 20 20" width="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6">
+            <rect x="2" y="3" width="6" height="6" rx="1"/><rect x="12" y="11" width="6" height="6" rx="1"/>
+            <path d="M5 9v3a2 2 0 0 0 2 2h5m3-3V8a2 2 0 0 0-2-2H8"/>
+          </svg>
+          <strong>手动配对</strong>
+        </button>
         <h2>内置场景</h2>
         {list.map(s => <button key={s.scenario} aria-current={view === 'preview' && s === data ? 'page' : undefined}
             onClick={() => { setView('preview'); select(s) }}>
@@ -114,6 +122,7 @@ export function App({ list }: { list: Scenario[] }) {
       <footer>本地处理，不上传文件<br/>不会访问样例中的网址</footer>
     </aside>
     {view === 'edge' ? <main className="edge"><Edge/></main> :
+      view === 'pairing' ? <main className="pairing"><Pairing/></main> :
       view === 'offline' ? <main className="offline"><Offline/></main> : <main>
       <header>
         <h1>场景预览</h1>
