@@ -28,7 +28,7 @@ type Frame = {
 
 type Display = { width: number, height: number, dpr: number, scale: number, language: string, dark: boolean }
 type Page = { display?: Display, frames: Frame[] }
-export type Probe = { before: Page, after: Page, at: number, token?: string }
+export type Probe = { before: Page, after: Page, at: number, token?: string, review?: string, blocked?: string }
 
 function displayDifferences(a?: Display, b?: Display) {
   if (!a || !b) return '显示环境信息不完整'
@@ -102,6 +102,7 @@ export function ProbeResult({ report, busy, approve }: { report: Probe, busy: bo
     </div>
     <p className="hint">仅显示本次探测时的页面结构。已跳过隐藏和确认空白的框架，未读取的子树不展开。页面内容变化后请重新探测。</p>
     {difference && <p className="warning" role="status">{difference}</p>}
+    {report.blocked && <p className="warning" role="alert">暂时无法采集。{report.blocked}</p>}
     {report.token && <Approval key={report.token} report={report} busy={busy} approve={approve}/>}
     <div className="sides">
       <PageTree label="旧版" page={report.before}/>

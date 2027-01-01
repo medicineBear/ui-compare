@@ -1,0 +1,32 @@
+*{box-sizing:border-box}
+body{margin:0;color:#162d43;font:14px/1.4 -apple-system,'Microsoft YaHei',sans-serif;background:#edf2f6}
+nav,header,footer,summary,h2{display:flex;align-items:center}
+nav{background:#102d43;height:56px;padding:0 26px;gap:30px;color:#b5cbd8}
+nav b{color:white;font-size:18px;letter-spacing:1px}nav strong{color:#85edd7}
+nav small{margin-left:auto;color:#deebf1}
+main{width:1280px;padding:0 26px;margin:auto}
+header{height:86px;justify-content:space-between}
+h1{margin:0;font-size:23px;letter-spacing:.5px}small{font-size:12px;color:#5d7385}
+header span{background:white;padding:8px 15px;border:1px solid #d6e0e8;border-radius:6px}
+section{display:grid;grid-template-columns:repeat(3,400px);gap:14px}
+article,iframe{width:400px;height:222px;border:0;display:block}
+article{background:white;border:1px solid #dbe4e9;border-radius:10px;overflow:clip;box-shadow:0 2px 3px #183f5110}
+h2{font-size:15px;margin:0;padding:0 15px;height:44px;gap:9px}
+h2:before{content:'';height:15px;width:4px;border-radius:2px;background:#078675}
+h2 small{margin-left:auto;font-weight:400;font-size:11px}
+[role=grid]{height:176px;width:398px;overflow:auto;scrollbar-width:thin;scrollbar-color:#bccdd8 #f4f7fa}
+table{width:644px;table-layout:fixed;border-collapse:separate;border-spacing:0;font-size:12px}
+th,td{height:31px;white-space:nowrap;text-align:left;padding:0 10px;border-bottom:1px solid #edf1f5}
+th{height:30px;background:#f2f6fa;color:#516c7f;font-weight:500}
+td:first-child{font-variant-numeric:tabular-nums;color:#155a8a}
+thead{position:sticky;top:0;z-index:2}
+[data-freeze] :is(th,td):first-child{position:sticky;left:0;width:108px;z-index:1}
+[data-freeze] td:first-child{background:white}
+em{display:inline-block;color:#04775b;background:#dff6ec;padding:2px 6px;font:11px sans-serif;border-radius:4px}
+em[title]{color:#996111;background:#fff1cf}
+[data-log]{overflow-y:auto;overflow-x:clip;height:176px;padding:0 12px;scrollbar-width:thin}
+[data-line]{width:356px;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}
+[data-line] div{width:615px;background:#eaf5f5;color:#13645c;line-height:40px;padding-left:12px;font-size:12px}
+p{border-bottom:1px solid #eef2f5;margin:0;height:33px;line-height:33px;font-size:12px}
+p time{display:inline-block;width:62px;color:#647a8e}
+footer{height:43px;justify-content:space-between;color:#607585;font-size:12px}

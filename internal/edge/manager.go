@@ -21,6 +21,7 @@ type Manager struct {
 	lifetime context.Context
 	stop     context.CancelFunc
 	active   *session
+	cleanup  func() // temporary local demo profile, if any
 	// Cancellation of a launch or probe must not wait for the CDP lock.
 	pendingMu sync.Mutex
 	pending   context.CancelFunc
@@ -67,6 +68,10 @@ func (m *Manager) disconnect() {
 	if m.active != nil {
 		disconnect(m.active.protocol, m.active.state.Managed)
 		m.active = nil
+	}
+	if m.cleanup != nil {
+		m.cleanup()
+		m.cleanup = nil
 	}
 }
 

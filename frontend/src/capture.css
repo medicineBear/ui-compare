@@ -1,0 +1,29 @@
+.capture-settings, .capture-result { border-top: 1px solid var(--line); margin-top: 24px; padding-top: 20px }
+.capture-settings .option { padding-block: 12px }
+.capture-settings .hint, .capture-result .hint { margin-top: 10px }
+.capture-scope .switch button { padding-inline: 12px }
+.capture-actions { margin-top: 14px }
+.capture-actions label { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #17263d }
+.capture-actions input { flex: none; margin: 0 }
+.capture-actions button { flex: none }
+.capture-progress, .capture-preview { margin-top: 22px }
+.capture-progress .running, .capture-progress p { margin-top: 12px }
+.capture-progress progress { flex: 1 }
+.capture-progress .running { font-variant-numeric: tabular-nums; color: var(--muted) }
+.capture-result .outcome { margin-top: 10px }
+.capture-preview .sides { margin-top: 16px }
+.capture-preview .sides p { font-size: 13px; margin-top: 4px; color: var(--muted) }
+.capture-preview .sides h3 { color: #17263d }
+.capture-preview .before .dot { background: var(--blue) }
+.capture-warnings { background: #fff3df; color: #864508; font-size: 13px; padding: 10px 14px; border-radius: 7px; margin-top: 12px }
+.capture-warnings p + p { margin-top: 4px }
+.capture-thumb {
+  display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; height: 200px; margin: 12px 0;
+  background: #edf0f4; font-size: 13px; color: var(--muted); overflow: hidden;
+}
+.capture-thumb img { height: auto; max-height: 200px; object-fit: contain }
+@media (max-width: 880px) {
+  .capture-scope .switch button { padding-inline: 8px }
+  .capture-settings .option { grid-template-columns: 82px minmax(0, 1fr) }
+  .capture-preview .sides .actions { gap: 5px }
+}

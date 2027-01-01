@@ -109,8 +109,17 @@ func ComposeGeometry(m Measurement, owners ...Measurement) (Geometry, error) {
 		}
 		corners = append(corners, p.Corners...)
 	}
-	ox, oy := int(math.Ceil(x)), int(math.Ceil(y))
+	// Chromium snaps an unclipped client box to the nearest CSS pixel.
+	// Rounding the top edge up unconditionally captures a line outside
+	// fractional iframes and creates conflicts at every sticky boundary.
+	ox, oy := int(math.Floor(x+0.5)), int(math.Floor(y+0.5))
 	clip := [4]int{int(math.Ceil(l)), int(math.Ceil(t)), int(math.Floor(r)), int(math.Floor(b))}
+	if math.Abs(l-x) <= 1e-6 {
+		clip[0] = ox
+	}
+	if math.Abs(t-y) <= 1e-6 {
+		clip[1] = oy
+	}
 	// Preserve the full client box if the trailing edge was not clipped.
 	// Rounding both ends inwards would otherwise lose one row or column.
 	if math.Abs(r-(x+float64(m.W))) <= 1e-6 {

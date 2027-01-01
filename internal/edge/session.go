@@ -18,6 +18,7 @@ type session struct {
 	inspected map[string]bool
 	grants    map[frame]bool
 	reviewed  map[frame]string
+	selection *Preview
 	revision  uint64
 }
 
@@ -98,6 +99,7 @@ func (s *session) document(ctx context.Context, d *document) error {
 
 func (s *session) clear(ctx context.Context, notice string) error {
 	s.invalidateProbe()
+	s.selection = nil // detaching the two page sessions releases their objects
 	old := s.bound
 	s.bound = nil
 	s.dirty = false
@@ -113,6 +115,12 @@ func (s *session) clear(ctx context.Context, notice string) error {
 }
 
 func (s *session) refresh(ctx context.Context) error {
+	if v := s.selection; v != nil && (s.state.Probe == nil || s.state.Probe.Review != v.Review) {
+		s.selection = nil
+		if err := s.releaseSelection(ctx, v.group); err != nil {
+			return err
+		}
+	}
 	var targets struct{ TargetInfos []target }
 	if err := s.call(ctx, "", "Target.getTargets", nil, &targets); err != nil {
 		return err

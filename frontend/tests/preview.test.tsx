@@ -7,6 +7,7 @@ import { Offline, Outcome } from '../src/offline'
 import { TabList, reconcile, type EdgeState } from '../src/edge'
 import './masks.test'
 import './pairing.test'
+import './capture.test'
 
 const samples = ['auto', 'demo', 'scene'].map(name =>
   JSON.parse(readFileSync('../examples/' + name + '.json', 'utf8'))

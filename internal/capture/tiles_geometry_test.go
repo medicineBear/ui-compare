@@ -41,7 +41,11 @@ func TestTileGeometryFractionalOrigins(t *testing.T) {
 			child := Measurement{W: 840, H: 620, Width: 2440, Height: 1900, R: 840, D: 620, SY: scroll}
 			frame := Measurement{X: .25, Y: top, L: .25, T: top, R: 880.25, D: top + 660}
 			g := measured(t, child, frame)
-			if g.Clip != [4]int{1, 81, 841, 701} || g.Bounds != [4]int{1, 81, 840, 620} || g.Offset != [2]int{0, int(scroll)} {
+			y := 81
+			if top == 80.25 {
+				y = 80
+			}
+			if g.Clip != [4]int{0, y, 840, y + 620} || g.Bounds != [4]int{0, y, 840, 620} || g.Offset != [2]int{0, int(scroll)} {
 				t.Fatalf("fractional owner lost a row or column: %+v", g)
 			}
 			frame.D = 695.75

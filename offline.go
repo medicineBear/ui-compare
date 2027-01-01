@@ -175,14 +175,18 @@ func (o *offline) start(opts comparison.Options) {
 			o.state.Error = err.Error()
 			return
 		}
-		result := &summary{Status: r.Status, ComparisonStatus: r.ComparisonStatus, Verdict: r.Verdict,
-			Report: filepath.Join(r.Dir, "report.html"), Regions: len(r.Regions)}
-		for _, row := range r.Regions {
-			result.Comparable += row.Comparable
-			if row.Changed != nil {
-				result.Changed += *row.Changed
-			}
-		}
-		o.state.Result = result
+		o.state.Result = summarize(r)
 	}()
+}
+
+func summarize(r *comparison.Result) *summary {
+	result := &summary{Status: r.Status, ComparisonStatus: r.ComparisonStatus, Verdict: r.Verdict,
+		Report: filepath.Join(r.Dir, "report.html"), Regions: len(r.Regions)}
+	for _, row := range r.Regions {
+		result.Comparable += row.Comparable
+		if row.Changed != nil {
+			result.Changed += *row.Changed
+		}
+	}
+	return result
 }

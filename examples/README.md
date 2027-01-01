@@ -7,7 +7,7 @@ Go 桌面端可预览三份配置。[auto.json](auto.json) 使用自动发现，
 默认 Go 测试用模拟 CDP 服务覆盖本机连接限制、重定向拒绝、会话隔离、失效保护、取消和错误脱敏。安装 Edge 且策略允许调试时，可单独运行真实浏览器集成测试。
 
 ```sh
-UI_COMPARE_EDGE=1 go test -count=1 -run '^TestLocal(Edge|Probe|Scope)$' -v ./internal/edge
+UI_COMPARE_EDGE=1 go test -count=1 -tags production -run '^TestLocal' -v . ./internal/edge
 ```
 
 PowerShell 下先设置 `$env:UI_COMPARE_EDGE = '1'`，再执行同一条 `go test` 命令。测试启动临时配置的无头 Edge，只用本机合成 HTTP 页面验证同名同址、置前、重载、关页后同址重建、新建空白页及断开外部连接。无需业务系统或登录。测试不会操作常用浏览器。
@@ -21,6 +21,9 @@ PowerShell 下先设置 `$env:UI_COMPARE_EDGE = '1'`，再执行同一条 `go te
 5. 绑定后点击「探测页面」。核对两侧显示环境和逐层框架，展开滚动区域。检查额外来源未经确认时没有子树和滚动区域。用获准的测试页确认来源，检查新结果，再次点击「重新探测」应重新要求确认。取消探测应保留主页面绑定。
 6. `TestLocalProbe` 使用真实 Edge，合成站点分别位于 127.0.0.1 和 localhost。覆盖跨站独立进程、嵌套框架、开放 Shadow DOM、延迟加载、确认空白、动态写入密码框、隐藏后重新显示、同源新框架不得沿用授权、内联来源确认和子框架变化。模拟 CDP 测试另行验证同址重载、授权不可重放和中途取消。验证结果只说明探测行为，不证明登录成功或业务覆盖。
 7. `TestLocalScope` 核对采集前的独立授权和文档身份。临时显示先前跳过的隐藏框架，必须中止并阻止复用旧授权。
+8. `TestLocalCaptureAndReplay` 使用两层框架内的真实滚动表格。核对 2440 × 1900 的画布、左 40 上 100 的固定边界、无冲突的完整覆盖、800 个变化像素及差异框 `[140, 610, 40, 20]`。关闭 Edge 后再重放，结果应一致。
+9. `TestLocalCaptureGuards` 验证强制遮挡失败时不写截图、取消后恢复滚动和样式，以及再次采集不把规则或业务标签写入元数据。`TestLocalManualSelection` 在临时页面内模拟点选、Esc 和单侧重选，验证两侧预览、过期拒绝与确认历史。
+10. `TestLocalDesktopCapture` 通过桌面 HTTP 处理器验证手动点选取消、整页采集、状态查询和报告路径。使用模拟系统选框和打开回调。另见[合成订单与评分](../docs/fixtures.md)和[桌面实测步骤](../docs/live-ui.md)。
 
 ### 自动配对
 
@@ -36,7 +39,7 @@ PowerShell 下先设置 `$env:UI_COMPARE_EDGE = '1'`，再执行同一条 `go te
 4. 在「图片对比」中选择第一份报告的 `diff/0-before.png` 与 `diff/0-after.png`，阈值恢复为 12。两侧应各有 1 块，仍有 800 个变化像素。两次选择同一张图片应在可比范围内无变化。
 5. 用已脱敏 v1 快照检查人工配对、单侧证据、遮挡、固定边界与采集轮次。取消长任务后核对 `progress.json` 和 `manifest.json` 的 `cancelled` 状态，确认可以重新运行。
 
-`go test -count=1 ./internal/comparison` 覆盖合成图、手写 v1 格式、固定区计数、缺块与重放等离线逻辑。窗口选框和系统报告打开需在桌面实测。Windows 先用 `build-windows.cmd` 打包，再在有 WebView2 的目标机复验。下表中的真实浏览器采集与配对仍是后续验收项。
+`go test -count=1 ./internal/comparison` 覆盖合成图、手写 v1 格式、固定区计数、缺块与重放等离线逻辑。窗口选框和系统报告打开需在桌面实测。Windows 先用 `build-windows.cmd` 打包，再在有 WebView2 的目标机复验。下表保留原版基线，合成测试结果仅适用于各自覆盖的场景。
 
 ## 离线订单页
 

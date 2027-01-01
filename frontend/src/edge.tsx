@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ProbeResult, type Probe } from './probe'
+import { captureAccess, CaptureWorkspace, useCapture } from './capture'
 
 type Tab = { key: string, number: number, title: string, origin: string }
 type Pair = { before: string, after: string }
@@ -155,6 +156,11 @@ export function Edge() {
   const [pair, select] = useState<Pair>(empty)
   const [busy, setBusy] = useState('')
   const [failed, setFailed] = useState(false)
+  const capture = useCapture()
+  const running = !!capture.task?.running
+  const checkingTask = !capture.task && !capture.error
+  const preview = !!capture.task?.preview
+  const locked = !!busy || capture.busy || running || preview
 
   function apply(next: EdgeState) {
     select(prev => reconcile(prev, next, !!state?.bound))
@@ -163,7 +169,15 @@ export function Edge() {
   }
 
   useEffect(() => {
-    if (busy || failed || (state && !state.connected)) return
+    // Drop the previous review during capture. Re-read the actual binding
+    // before enabling a manual confirmation or starting another live task.
+    if (running) {
+      setState(undefined)
+      select(empty)
+      setFailed(false)
+      return
+    }
+    if (checkingTask || capture.busy || busy || failed || (state && !state.connected)) return
     let active = true
     const timer = setTimeout(async () => {
       try {
@@ -174,7 +188,7 @@ export function Edge() {
       }
     }, state ? 2000 : 0)
     return () => { active = false; clearTimeout(timer) }
-  }, [state, busy, failed])
+  }, [state, busy, failed, running, checkingTask, capture.busy])
 
   const run: Run = async (action, body) => {
     setBusy(action)
@@ -190,19 +204,23 @@ export function Edge() {
         <button className="secondary" onClick={() => post('cancel').catch(() => setFailed(true))}>取消连接</button>}
       {state?.connected && <div className="connection-status">
         <span><i className="dot"/>{state.managed ? '专用窗口' : '外部实例'}已连接</span>
-        <button className="secondary" disabled={!!busy} onClick={() => run('disconnect')}>
+        <button className="secondary" disabled={locked} onClick={() => run('disconnect')}>
           {state.managed ? '关闭专用 Edge' : '断开连接'}
         </button>
       </div>}
     </header>
     {failed ? <p role="alert" className="warning">{unavailable}
       <button onClick={() => { setState(undefined); select(empty); setFailed(false) }}>重试</button></p>
-      : !state ? <p className="hint" role="status">正在读取连接状态…</p> : <>
+      : !running && !preview && (!state ? <p className="hint" role="status">正在读取连接状态…</p> : <>
         {state.error && <p className="warning" role="alert">{state.error}</p>}
         {state.connected
-          ? <TabList state={state} pair={pair} select={select} busy={!!busy} run={run}
+          ? <TabList state={state} pair={pair} select={select} busy={locked} run={run}
             cancelProbe={busy === 'probe' ? () => post('cancel').catch(() => setFailed(true)) : undefined}/>
-          : <Connection run={run} busy={busy}/>}
-      </>}
+          : <Connection run={run} busy={busy || (locked ? 'capture' : '')}/>}
+      </>)}
+    {capture.task && <CaptureWorkspace task={capture.task} busy={capture.busy || !!busy} change={capture.change}
+      checking={!state && !failed} access={failed || busy ? undefined : captureAccess(state)}/>}
+    {capture.error && <p role="alert" className="warning">{capture.error}
+      <button disabled={capture.busy} onClick={() => capture.change()}>刷新任务状态</button></p>}
   </>
 }

@@ -20,13 +20,16 @@ type desktop struct {
 	offline *offline
 	edge    *edge.Manager
 	pairing *pairing
+	live    *liveTasks
 }
 
 func newDesktop() *desktop {
-	return &desktop{offline: newOffline(), edge: edge.New(), pairing: newPairing()}
+	manager := edge.New()
+	return &desktop{offline: newOffline(), edge: manager, pairing: newPairing(), live: newLiveTasks(manager)}
 }
 
 func (d *desktop) shutdown() {
+	d.live.shutdown()
 	d.edge.Shutdown()
 	d.offline.shutdown()
 	d.pairing.shutdown()
@@ -38,6 +41,7 @@ func (d *desktop) assets() http.Handler {
 	mux.Handle("GET /api/scenarios", scenarioHandler(samples))
 	d.offline.routes(mux)
 	d.pairing.routes(mux)
+	d.live.routes(mux)
 	maskRoutes(mux)
 	mux.HandleFunc("GET /api/edge", d.edgeRequest)
 	mux.HandleFunc("POST /api/edge/{action}", d.edgeRequest)
