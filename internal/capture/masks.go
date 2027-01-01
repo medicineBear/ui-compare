@@ -122,7 +122,7 @@ func (o MaskOptions) Expression(required []string) (string, error) {
 	if err != nil {
 		return "", ErrMask
 	}
-	return "(" + maskGeometry + ")(" + string(args) + ", (" + maskText + "))", nil
+	return "(" + maskGeometry + ")(" + string(args) + ", (" + maskText + "), (" + Locate + "))", nil
 }
 
 // MaskResult contains only CSS coordinates relative to the frame viewport

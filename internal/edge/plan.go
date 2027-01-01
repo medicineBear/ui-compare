@@ -33,7 +33,7 @@ func (p *livePage) locateTarget(target capture.Target) (element, error) {
 	if err != nil {
 		return element{}, err
 	}
-	return doc.locate(target.Selector)
+	return doc.locate(target.Selector, false)
 }
 
 // Validate required masks on both sides before saving the first tile, even
@@ -49,17 +49,20 @@ func (c *collection) preflight() error {
 			if err != nil {
 				return capture.ErrMask
 			}
+			d.pinOwners(target.Frames, capture.ErrMask)
 			d.required = append(d.required, target.Selector)
 		}
 		if _, err := p.maskPositions(c.config.MaskOptions); err != nil {
 			return err
 		}
 		if c.config.State != nil {
-			el, err := p.locateTarget(c.config.State.For(sides[i]))
+			target := c.config.State.For(sides[i])
+			el, err := p.locateTarget(target)
 			if err != nil {
 				return err
 			}
-			p.state = &el
+			el.doc.pinOwners(target.Frames, errState)
+			p.state, p.stateSelector = &el, target.Selector
 			if err = el.doc.value(el.id, "function(){return this.innerText.trim()}", &p.baseline); err != nil {
 				return err
 			}
@@ -95,6 +98,12 @@ func (c *collection) discover() error {
 		return err
 	}
 	c.pairs, c.pending = capture.Match(c.inventory[0].candidates(), c.inventory[1].candidates())
+	// Reusing this discovery must require the same scope, even if the
+	// original request let the paired pages decide it automatically.
+	c.config.Scope = "page"
+	if c.pages[0].scope.root != "" {
+		c.config.Scope = "dialog"
+	}
 	c.config.Regions = []capture.Rule{}
 	c.config.Pending = []capture.ConfigPending{}
 	c.config.DiscoveryIssues = []string{}

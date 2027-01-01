@@ -101,7 +101,7 @@ func (p *livePage) verifyScope() error {
 	}
 	if p.state != nil {
 		var current string
-		err := p.state.doc.value(p.state.id, "function(){return this.isConnected?this.innerText.trim():''}", &current)
+		err := p.state.doc.value(p.state.id, "function(css){return ("+capture.Locate+")(css)===this?this.innerText.trim():''}", &current, p.stateSelector)
 		if err == errLost {
 			return err
 		}
@@ -133,21 +133,42 @@ func (p *livePage) contains(el element) (bool, error) {
 	return inside, err
 }
 
-// Query each open shadow root only through explicit path steps. Each step
-// has to name a single node. Never execute a selector as source code.
-const locateNode = `function(path) {
-	let scope=document, found=null;
-	for(const selector of path.split(' >> css=')) {
-		const nodes=scope?.querySelectorAll(selector);
-		if(nodes?.length!==1)return null;
-		found=nodes[0];
-		scope=found.shadowRoot;
+// A frame may keep its CDP identity while its DOM selector moves to a
+// different owner. Remember every step used by state and required masks.
+func (d *liveDoc) pinOwners(path []string, failure error) {
+	for i := len(path) - 1; i >= 0; i-- {
+		if d.ownerSelectors == nil {
+			d.ownerSelectors = make(map[string]error)
+		}
+		if d.ownerSelectors[path[i]] != capture.ErrMask {
+			d.ownerSelectors[path[i]] = failure
+		}
+		d = d.parent
 	}
-	return found?.isConnected?found:null;
-}`
+}
 
-func (d *liveDoc) locate(selector string) (element, error) {
-	id, err := d.ref("", locateNode, selector)
+func (d *liveDoc) checkOwnerSelectors() error {
+	for selector, failure := range d.ownerSelectors {
+		var same bool
+		err := d.parent.value(d.owner, "function(css){return ("+capture.Locate+")(css)===this}", &same, selector)
+		if err == errLost {
+			return err
+		}
+		if err != nil || !same {
+			return failure
+		}
+	}
+	return nil
+}
+
+func (d *liveDoc) locate(selector string, structural bool) (element, error) {
+	fn := capture.Locate
+	if structural {
+		// Discovery emits a full path from document. Avoid rescanning every
+		// shadow root for each of the automatically discovered regions.
+		fn = "function(path){return (" + capture.Locate + ")(path,[document])}"
+	}
+	id, err := d.ref("", fn, selector)
 	if err == errCommand {
 		return element{}, errLocate
 	}
@@ -157,7 +178,7 @@ func (d *liveDoc) locate(selector string) (element, error) {
 func (p *livePage) descend(path []string) (*liveDoc, error) {
 	doc := p.doc
 	for _, selector := range path {
-		el, err := doc.locate(selector)
+		el, err := doc.locate(selector, false)
 		if err != nil {
 			return nil, err
 		}
@@ -269,7 +290,7 @@ func (p *livePage) discover() (inventory, error) {
 			if !item.Visible {
 				target.meta.Skip = "当前不可见"
 			} else {
-				el, err := d.locate(item.Selector)
+				el, err := d.locate(item.Selector, true)
 				if err == errLocate {
 					target.meta.Skip = "定位失败或不唯一"
 				} else if err != nil {

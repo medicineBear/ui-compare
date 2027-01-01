@@ -19,6 +19,9 @@ var Summary = "(" + Discover + ")(null, true)"
 //go:embed scripts/dialog.js
 var Dialog string
 
+//go:embed scripts/locate.js
+var Locate string
+
 //go:embed scripts/picker.js
 var Picker string
 

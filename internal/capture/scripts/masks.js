@@ -1,4 +1,4 @@
-({ignoreTime, valueMasks, required}, textRanges) => {
+({ignoreTime, valueMasks, required}, textRanges, locate) => {
   // Keep all business values in the approved document. No DOM, styles,
   // selections, input values or user events are changed by this probe.
   const width = innerWidth, height = innerHeight, rects = [];
@@ -39,22 +39,6 @@
     return s.visibility !== 'hidden' && s.visibility !== 'collapse' &&
       Array.from(e.getClientRects()).some(b => b.width > 0 && b.height > 0);
   }
-  // Anchor paths produced by discover.js use " >> css=" to enter an
-  // explicit open shadow root. A lone selector must be unique throughout.
-  function anchor(selector) {
-    let roots = scopes, found;
-    for (const step of selector.split(' >> css=')) {
-      found = null;
-      for (const root of roots) {
-        const matches = root.querySelectorAll(step);
-        if (matches.length > 1 || (found && matches.length)) return null;
-        if (matches.length) found = matches[0];
-      }
-      if (!found) return null;
-      roots = found.shadowRoot ? [found.shadowRoot] : [];
-    }
-    return found;
-  }
   try {
     for (const root of scopes) {
       for (const e of root.querySelectorAll('*')) {
@@ -65,7 +49,7 @@
     }
     for (const selector of required) {
       let target;
-      try { target = anchor(selector); } catch { return {ok:false, reason:'anchor'}; }
+      try { target = locate(selector, scopes); } catch { return {ok:false, reason:'anchor'}; }
       if (!target) return {ok:false, reason:'anchor'};
       protect(target);
     }

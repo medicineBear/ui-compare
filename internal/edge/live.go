@@ -65,21 +65,23 @@ type liveRun struct {
 }
 
 type livePage struct {
-	doc      *liveDoc
-	tab      document
-	frames   []*liveDoc
-	skipped  []comparison.SkippedFrame
-	scope    dialogScope
-	state    *element
-	baseline string
+	doc           *liveDoc
+	tab           document
+	frames        []*liveDoc
+	skipped       []comparison.SkippedFrame
+	scope         dialogScope
+	state         *element
+	stateSelector string
+	baseline      string
 }
 
 type liveDoc struct {
 	inspectedFrame
-	run      *liveRun
-	parent   *liveDoc
-	owner    objectID
-	required []string
+	run            *liveRun
+	parent         *liveDoc
+	owner          objectID
+	required       []string
+	ownerSelectors map[string]error
 }
 
 // A typed reference keeps arguments as data, even when a selector, label or
@@ -229,6 +231,9 @@ func (r *liveRun) guard() error {
 		}
 		for _, doc := range page.frames {
 			if doc.parent != nil {
+				if err := doc.checkOwnerSelectors(); err != nil {
+					return err
+				}
 				var owner host
 				if err := doc.parent.value(doc.owner, capture.Owner, &owner); err != nil {
 					return err

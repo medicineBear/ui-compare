@@ -138,6 +138,8 @@ func TestConfigRejectsInvalidValues(t *testing.T) {
 		`,"regions":[{"key":"A","selector":"main","insets":[0,true,0,0]}]`,
 		`,"regions":[{"key":"A","selector":"main","candidates":["",""]}]`,
 		`,"pending":[{"side":"x","id":"R009","target":{"selector":"main"}}]`,
+		`,"pending":[{"side":"after","id":"R001","category":"added","target":{"selector":"main"}}]`,
+		`,"discoveryIssues":["PRIVATE"]`,
 		`,"pending":[{"side":"after","id":"R001","category":"removed","target":{"selector":"main"}}]`,
 		`,"pending":[{"side":"after","id":"PRIVATE","category":"added","target":{"selector":"main"}}]`,
 		`,"pending":[{"side":"after","id":"R001","category":"added"}]`,

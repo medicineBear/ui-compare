@@ -34,9 +34,9 @@ const env = vm.createContext({
 function script(name) {
   return vm.runInContext(fs.readFileSync(path.join(__dirname,'../internal/capture/scripts',name+'.js'),'utf8'),env);
 }
-const probe = script('masks'), ranges = script('time_ranges');
+const probe = script('masks'), ranges = script('time_ranges'), locate = script('locate');
 const run = (mode='off', rules=[], required=[], dates=false) => JSON.parse(JSON.stringify(
-  probe({ignoreTime:mode,valueMasks:{rules,dates},required},ranges)
+  probe({ignoreTime:mode,valueMasks:{rules,dates},required},ranges,locate)
 ));
 function node(root, tag, bounds, selector, sensitive=false) {
   const item = {
@@ -62,6 +62,10 @@ node(document,'span',[rect(0,190,40,12)],'.anchor-2');
 node(panel.shadowRoot,'span',[rect(150,50,40,12)],'.anchor-2');
 document.texts.push({data:'09:15:03 SO-123 2026-12-30',y:52});
 panel.shadowRoot.texts.push({data:'synthetic-only',y:68});
+assert.equal(locate('.shadow-input'), panel.shadowRoot.items[0]);
+assert.equal(locate('.anchor-2'), null);
+assert.equal(locate('.host >> css=.anchor-2'), panel.shadowRoot.items[2]);
+assert.equal(locate('.host >> css=.anchor'), null);
 
 const bare = run();
 assert.equal(bare.ok,true);

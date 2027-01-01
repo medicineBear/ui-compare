@@ -166,5 +166,10 @@ func (c *Config) bindCandidates(raw configFile) error {
 		}
 		c.Pending = append(c.Pending, p)
 	}
+	// Automatic discovery replaces both lists. A hand-edited discovery
+	// file must explicitly keep regions (even []) to use its remaining data.
+	if c.Regions == nil && (len(c.Pending) > 0 || len(c.DiscoveryIssues) > 0) {
+		return errors.New("保留待确认项或发现异常时请填写 regions，无已配对区域可填 []")
+	}
 	return nil
 }
