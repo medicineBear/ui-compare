@@ -14,6 +14,83 @@ import (
 	"ui-compare/internal/capture"
 )
 
+// Simulate an SSO landing page. Recovery must reuse each original tab and
+// retain its sessionStorage. Profile cookies must remain isolated by side.
+func TestLocalConfiguredLogin(t *testing.T) {
+	if os.Getenv("UI_COMPARE_EDGE") != "1" {
+		t.Skip("requires isolated local Edge")
+	}
+	t.Chdir(t.TempDir())
+	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
+	defer cancel()
+	landed := make(chan struct{}, 2)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		switch r.URL.Path {
+		case "/before", "/after":
+			fmt.Fprint(w, `<!doctype html><h3>test</h3><script>
+			if (!sessionStorage.getItem("returning")){
+				sessionStorage.setItem("returning","1");
+				document.cookie="side="+location.pathname.slice(1)+"; Path=/";
+				location.replace("/home")
+			}
+			</script>`)
+		case "/home":
+			select {
+			case landed <- struct{}{}:
+			default:
+			}
+			fmt.Fprint(w, "<!doctype html><h3>home</h3>")
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	m, err := launchPair(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Shutdown()
+	cfg := &capture.Config{Before: server.URL + "/before", After: server.URL + "/after", Timeout: 30, Scenario: "local"}
+	step := 0
+	a, err := m.prepareConfig(ctx, cfg, func(prompt string) (string, error) {
+		step++
+		if step == 1 {
+			for range 2 {
+				select {
+				case <-landed:
+				case <-ctx.Done():
+					return "", ctx.Err()
+				}
+			}
+			time.Sleep(200 * time.Millisecond)
+			return "", nil
+		}
+		if step != 2 || !strings.Contains(prompt, "YES") {
+			t.Fatal("unexpected login step", prompt)
+		}
+		return "YES", nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = m.withLive(ctx, a, 20*time.Second, func(r *liveRun) error {
+		for i, page := range r.pages {
+			if page.tab.targetID != m.active.profiles.original[i] {
+				t.Fatal("SSO recovery replaced original tab")
+			}
+			var ok bool
+			if err := page.doc.eval(`sessionStorage.getItem("returning")==="1"&&document.cookie==="side="+location.pathname.slice(1)`, &ok); err != nil || !ok {
+				t.Fatal("sessionStorage lost or cookies shared", err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestConfiguredFrameApproval(t *testing.T) {
 	p := &Probe{After: PageInfo{Frames: []FrameInfo{{Status: "approval", Source: "https://frame.test"}}}}
 	for _, allow := range [][]string{nil, {"https://frame.test.invalid"}, {"https://frame.test:444"}} {

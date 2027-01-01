@@ -324,11 +324,13 @@ func (m *Manager) Capture(ctx context.Context, opts CaptureOptions, notify func(
 	}
 	dest := comparison.Options{Output: opts.Output, Folder: opts.Folder, Threshold: opts.Threshold}
 	return comparison.RunCaptureTo(ctx, dest, notify, func(ctx context.Context, dir string, update func(string, int) error) error {
-		return m.prepare(ctx, opts, dir, update)
+		return m.Collect(ctx, opts, dir, update)
 	})
 }
 
-func (m *Manager) prepare(ctx context.Context, opts CaptureOptions, dir string, update updateFunc) error {
+// Collect writes redacted snapshots into a fresh comparison task. The CLI
+// opens its task before login, while desktop Capture creates it after review.
+func (m *Manager) Collect(ctx context.Context, opts CaptureOptions, dir string, update func(string, int) error) error {
 	timeout := 600
 	if opts.Config != nil && opts.Config.Timeout > 0 {
 		timeout = min(timeout, opts.Config.Timeout)

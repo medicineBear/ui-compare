@@ -41,7 +41,7 @@ func (d *DemoRun) Produce(ctx context.Context, dir string, update func(string, i
 		cfg := *d.Simple
 		cfg.Before, cfg.After, cfg.Allow = site.Before, site.After, site.Allow
 		opts.Config = &cfg
-		return m.prepare(ctx, opts, dir, update)
+		return m.Collect(ctx, opts, dir, update)
 	}
 
 	title := capture.Target{Selector: "h1"}

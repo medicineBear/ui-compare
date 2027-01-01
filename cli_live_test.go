@@ -172,6 +172,15 @@ func TestLocalCLIDiscoverPending(t *testing.T) {
 	if code != 2 || err != nil || len(cfg.Pending) != 1 || cfg.Pending[0].Category != "removed" {
 		t.Fatalf("code %d: %v %s", code, err, out.String())
 	}
+	// Directly reuse the exported pending target, without discovery. Single
+	// evidence must remain reviewable and can never count as a complete match.
+	root := t.TempDir()
+	out.Reset()
+	code = runLiveCLI(t.Context(), []string{"capture", filepath.Join(dir, "scene.auto.local.json"), "--output", root}, &loginInput{Reader: strings.NewReader("\nYES\n")}, &out, &out)
+	result := liveResult(t, liveRunDir(t, root))
+	if code != 2 || result.ComparisonStatus != "review" || result.SingleCounts["removed"] != 1 || strings.Contains(out.String(), "区域配置") {
+		t.Fatalf("expected unpaired evidence: %d %s %v %s", code, result.ComparisonStatus, result.Errors, out.String())
+	}
 }
 
 func TestLocalCLIDiscover(t *testing.T) {
@@ -185,6 +194,9 @@ func TestLocalCLIDiscover(t *testing.T) {
 	if err = os.WriteFile("scene.json", []byte(config), 0600); err != nil {
 		t.Fatal(err)
 	}
+	if err = os.WriteFile("denied.json", []byte(strings.Replace(config, fmt.Sprintf("%q", site.Allow[0]), "", 1)), 0600); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		name, args, input string
 		code              int
@@ -192,6 +204,7 @@ func TestLocalCLIDiscover(t *testing.T) {
 		{"demo", "--demo", "", 0},
 		{"config", "--config scene.json", "\ny\nYES\n", 0},
 		{"refuse", "--config scene.json", "\nn\n", 1},
+		{"noAllow", "--config denied.json", "\ny\nYES\n", 1},
 		{"quit", "--config scene.json", "\ny\nq\n", 130},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
