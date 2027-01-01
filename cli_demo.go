@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -105,13 +106,18 @@ func demoArtifacts(ctx context.Context, output string, d *edge.DemoRun, out io.W
 	} else if err = ctx.Err(); err == nil {
 		err = fixtures.Export(dir, d.Dialog)
 	}
-	if ctx.Err() == context.Canceled {
-		fmt.Fprintln(out, "操作者取消")
-		return 130
-	}
-	if err != nil {
-		fmt.Fprintln(out, err)
-		return 1
+	if err != nil || ctx.Err() != nil {
+		state, code := "failed", 1
+		if ctx.Err() == context.Canceled || errors.Is(err, context.Canceled) {
+			state, code = "cancelled", 130
+			fmt.Fprintln(out, "操作者取消")
+		} else {
+			fmt.Fprintln(out, errors.Join(err, ctx.Err()))
+		}
+		if recordDemoStop(dir, state) != nil {
+			fmt.Fprintln(out, "无法保存演示终态，请检查任务目录")
+		}
+		return code
 	}
 	if d.MatchOnly {
 		fmt.Fprintln(out, filepath.Join(dir, "matching.html"))
@@ -120,6 +126,20 @@ func demoArtifacts(ctx context.Context, output string, d *edge.DemoRun, out io.W
 		fmt.Fprintln(out, filepath.Join(dir, "after.html"))
 	}
 	return 0
+}
+
+// Preview and match-only skip the comparison engine. Record their terminal
+// state without raw errors, overwriting files or removing partial evidence.
+func recordDemoStop(dir, state string) error {
+	f, err := os.OpenFile(filepath.Join(dir, "manifest.json"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return err
+	}
+	err = json.NewEncoder(f).Encode(map[string]any{
+		"scenario": "complex-demo", "run": filepath.Base(dir), "status": state,
+		"comparisonStatus": state, "verdict": "unknown", "regions": []any{},
+	})
+	return errors.Join(err, f.Close())
 }
 
 // The main dashboard intentionally retains six single-sided items for
@@ -139,12 +159,25 @@ func ordersAccepted(r *comparison.Result, score fixtures.Score) bool {
 		}
 	}
 	for _, row := range r.Regions {
-		if east == "" || row.Key != east || row.Changed == nil || *row.Changed == 0 {
+		if east == "" || row.Key != east || row.Changed == nil || *row.Changed <= 0 || len(row.Boxes) == 0 {
 			continue
+		}
+		// orders.css fixes the header at 30 px, body rows at 31 px and
+		// the fourth column at x=322..430 (rounded outwards). Glyph
+		// metrics vary; require the changed components inside that cell.
+		const top = 30 + 6*31
+		for _, b := range row.Boxes {
+			if b[0] < 322 || b[1] < top || b[2] <= 0 || b[3] <= 0 || b[0]+b[2] > 430 || b[1]+b[3] > top+31 {
+				return false
+			}
 		}
 		for _, side := range []string{"before", "after"} {
 			e := row.Sides[side]
-			if e == nil || !slices.Equal(e.Insets, []int{108, 30, 0, 0}) || e.Fixed == nil || !e.Fixed.Included || e.Fixed.Coverage == nil || *e.Fixed.Coverage != 1 {
+			if e == nil || !slices.Equal(e.Size, []int{644, 278}) || !slices.Equal(e.Insets, []int{108, 30, 0, 0}) {
+				return false
+			}
+			f := e.Fixed
+			if f == nil || !f.Included || f.Coverage == nil || *f.Coverage != 1 || f.Corners.Total != 3240 || f.Corners.Covered != 3240 {
 				return false
 			}
 		}

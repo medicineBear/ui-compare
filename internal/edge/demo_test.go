@@ -143,3 +143,50 @@ func TestLocalDemo(t *testing.T) {
 		})
 	}
 }
+
+func TestOrderFrameChecks(t *testing.T) {
+	for _, dialog := range []bool{false, true} {
+		c := collection{}
+		for i, depth := range []int{3, 4} {
+			rows := []map[string]any{{"depth": 0}}
+			for level := 1; level <= depth; level++ {
+				rows = append(rows, map[string]any{"depth": level})
+				if !dialog {
+					rows = append(rows, map[string]any{"depth": level})
+				}
+			}
+			c.inventory[i].frameRows = rows
+		}
+		check := func(badSide string) {
+			t.Helper()
+			score := fixtures.Score{Dialog: dialog, Passed: true}
+			c.checkOrderFrames(&score)
+			if badSide == "" {
+				if !score.Passed || len(score.Issues) != 0 {
+					t.Fatal("correct inventory rejected", score.Issues)
+				}
+			} else if score.Passed || len(score.Issues) != 1 || !strings.HasPrefix(score.Issues[0], badSide+" ") {
+				t.Fatalf("missing %s frame failure for dialog=%v: %+v", badSide, dialog, score)
+			}
+		}
+		check("")
+		for i, side := range sides {
+			in := &c.inventory[i]
+			original := in.frameRows
+			in.frameRows = original[1:]
+			check(side) // One fewer frame, same maximum depth.
+			in.frameRows = slices.Clone(original)
+			in.frameRows[len(original)-1] = map[string]any{"depth": 5}
+			check(side) // Same count, different maximum depth.
+			in.frameRows[len(original)-1] = map[string]any{}
+			check(side)
+			in.frameRows = original
+		}
+		// A matching failure must never be cleared by valid frame metrics.
+		score := fixtures.Score{Dialog: dialog, Issues: []string{"prior failure"}}
+		c.checkOrderFrames(&score)
+		if score.Passed || !slices.Equal(score.Issues, []string{"prior failure"}) {
+			t.Fatal("existing failure lost")
+		}
+	}
+}

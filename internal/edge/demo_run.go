@@ -3,6 +3,7 @@ package edge
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"time"
 
@@ -122,6 +123,7 @@ func (c *collection) gradeOrders(dir string, dialog bool) (fixtures.Score, error
 		return fixtures.Score{}, err
 	}
 	score := fixtures.Grade(c.pairs, c.pending, truth, dialog)
+	c.checkOrderFrames(&score)
 	if err := fixtures.SaveScore(dir, score); err != nil {
 		return score, err
 	}
@@ -129,4 +131,30 @@ func (c *collection) gradeOrders(dir string, dialog bool) (fixtures.Score, error
 		return score, errors.New("订单配对验收失败，请检查 matching.html")
 	}
 	return score, nil
+}
+
+// Count the root too. The dialog contains only the east branch, while the
+// dashboard contains both warehouses. Matching can succeed at the wrong depth.
+func (c *collection) checkOrderFrames(score *fixtures.Score) {
+	paths := 2
+	if score.Dialog {
+		paths = 1
+	}
+	for i, depth := range [2]int{3, 4} {
+		rows := c.inventory[i].frameRows
+		deepest := 0
+		for _, row := range rows {
+			level, ok := row["depth"].(int)
+			if !ok || level < 0 {
+				deepest = -1
+				break
+			}
+			deepest = max(deepest, level)
+		}
+		count := 1 + paths*depth
+		if len(rows) != count || deepest != depth {
+			score.Passed = false
+			score.Issues = append(score.Issues, fmt.Sprintf("%s 框架数量或嵌套深度异常，含根框架 %d 个、最大深度 %d，预期 %d 个、深度 %d", sides[i], len(rows), deepest, count, depth))
+		}
+	}
 }

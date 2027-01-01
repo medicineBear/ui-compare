@@ -82,13 +82,19 @@ func TestDemoPreviewAndCancel(t *testing.T) {
 	if r.Status != "cancelled" || r.Verdict != "unknown" {
 		t.Fatal(r.Status, r.Verdict)
 	}
-	demoCommand(t, ctx, 130, "complex-demo", "--match-only")
+	dir = demoCommand(t, ctx, 130, "complex-demo", "--match-only")
+	var cancelled comparison.Result
+	demoFile(t, dir, "manifest.json", &cancelled)
+	if cancelled.Status != "cancelled" || cancelled.Verdict != "unknown" || len(cancelled.Regions) != 0 {
+		t.Fatal("match-only cancellation did not retain a safe terminal state")
+	}
 }
 
 func TestOrdersAcceptance(t *testing.T) {
 	score := fixtures.Score{Passed: true, Correct: []fixtures.Match{{Before: "east", Key: "grid"}}}
-	e := &comparison.Evidence{Insets: []int{108, 30, 0, 0}, Fixed: &comparison.FixedCoverage{Included: true, Area: comparison.Area{Coverage: new(1.0)}}}
-	row := &comparison.Row{Key: "grid", Changed: new(1), Sides: map[string]*comparison.Evidence{"before": e, "after": e}}
+	e := &comparison.Evidence{Size: []int{644, 278}, Insets: []int{108, 30, 0, 0}, Fixed: &comparison.FixedCoverage{
+		Included: true, Area: comparison.Area{Coverage: new(1.0)}, Corners: comparison.Area{Total: 3240, Covered: 3240, Coverage: new(1.0)}}}
+	row := &comparison.Row{Key: "grid", Changed: new(1), Boxes: [][4]int{{332, 221, 1, 1}}, Sides: map[string]*comparison.Evidence{"before": e, "after": e}}
 	r := &comparison.Result{Status: "complete", ComparisonStatus: "review", Regions: []*comparison.Row{row}, SingleCounts: map[string]int{"added": 1, "removed": 1, "ambiguous": 4}}
 	if !ordersAccepted(r, score) {
 		t.Fatal("expected review rejected")
@@ -115,6 +121,17 @@ func TestOrdersAcceptance(t *testing.T) {
 	row.Changed = new(0)
 	reject()
 	row.Changed = new(1)
+	for _, boxes := range [][][4]int{nil, {{332, 128, 45, 20}}, {{150, 221, 1, 1}}, {{332, 221, 1, 1}, {332, 128, 1, 1}}} {
+		row.Boxes = boxes
+		reject()
+	}
+	row.Boxes = [][4]int{{332, 221, 1, 1}}
+	e.Fixed.Corners.Covered--
+	reject()
+	e.Fixed.Corners.Covered++
+	e.Size[0]--
+	reject()
+	e.Size[0]++
 	e.Fixed.Coverage = new(0.9)
 	reject()
 	e.Fixed.Coverage = new(1.0)
@@ -167,6 +184,9 @@ func TestLocalDemoCLI(t *testing.T) {
 				expected, pending := 7, 3
 				if slices.Contains(tc.args, "--dialog") {
 					expected, pending = 2, 0
+					checkInventory(t, dir, true, [2]int{4, 3}, [2]int{5, 4})
+				} else {
+					checkInventory(t, dir, false, [2]int{7, 3}, [2]int{9, 4})
 				}
 				if !score.Passed || len(score.Correct) != expected || len(score.Pending["before"]) != pending || len(score.Pending["after"]) != pending {
 					t.Fatal("wrong score")
@@ -221,9 +241,88 @@ func TestLocalDemoCLI(t *testing.T) {
 					t.Fatal("incomplete scroll evidence")
 				}
 			}
-			if ordersAccepted(&r, score) != (tc.code == 0) {
-				t.Fatal("benchmark verdict differs from exit code")
-			}
+			checkEastEvidence(t, &r, score, tc.name == "no-diff")
 		})
+	}
+}
+
+func checkEastEvidence(t *testing.T, r *comparison.Result, score fixtures.Score, noDiff bool) {
+	t.Helper()
+	var key string
+	for _, p := range score.Correct {
+		if p.Before == "east" && p.After == "east" {
+			key = p.Key
+		}
+	}
+	for _, row := range r.Regions {
+		if key == "" || row.Key != key {
+			continue
+		}
+		for _, side := range []string{"before", "after"} {
+			e := row.Sides[side]
+			if e == nil || !slices.Equal(e.Size, []int{644, 278}) || !slices.Equal(e.Insets, []int{108, 30, 0, 0}) || e.Fixed == nil || !e.Fixed.Included || e.Fixed.Coverage == nil || *e.Fixed.Coverage != 1 || e.Fixed.Corners.Total != 3240 || e.Fixed.Corners.Covered != 3240 {
+				t.Fatalf("incomplete %s east grid: %+v", side, e)
+			}
+		}
+		if noDiff {
+			if r.Threshold != 255 || r.Verdict != "no_change" || row.Changed == nil || *row.Changed != 0 || len(row.Boxes) != 0 {
+				t.Fatal("unexpected high-threshold result")
+			}
+			return
+		}
+		if r.Verdict != "changed" || row.Changed == nil || *row.Changed <= 0 || len(row.Boxes) == 0 {
+			t.Fatal("missing east changes")
+		}
+		for _, b := range row.Boxes {
+			if b[0] < 322 || b[1] < 216 || b[0]+b[2] > 430 || b[1]+b[3] > 247 {
+				t.Fatalf("change outside row 7 status cell: %v", b)
+			}
+		}
+		return
+	}
+	t.Fatal("missing east evidence")
+}
+
+func TestDemoStopProtectsEvidence(t *testing.T) {
+	root := t.TempDir()
+	evidence := filepath.Join(root, "UICompare-existing")
+	if err := os.Mkdir(evidence, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{"manifest.json", "matching.json", "before.html"} {
+		if err := os.WriteFile(filepath.Join(evidence, file), []byte("original"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if recordDemoStop(evidence, "failed") == nil {
+		t.Fatal("existing manifest replaced")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	for _, mode := range []string{"--match-only", "--preview"} {
+		var out bytes.Buffer
+		if code := runCLI(ctx, []string{"complex-demo", mode, "--output", root}, &out); code != 130 {
+			t.Fatal("unexpected cancellation code", code)
+		}
+	}
+	dirs, err := os.ReadDir(root)
+	if err != nil || len(dirs) != 3 {
+		t.Fatal("expected two new runs and original evidence", err)
+	}
+	for _, d := range dirs {
+		dir := filepath.Join(root, d.Name())
+		if dir == evidence {
+			for _, file := range []string{"manifest.json", "matching.json", "before.html"} {
+				if b, err := os.ReadFile(filepath.Join(dir, file)); err != nil || string(b) != "original" {
+					t.Fatal("existing evidence changed", file, err)
+				}
+			}
+			continue
+		}
+		var r comparison.Result
+		demoFile(t, dir, "manifest.json", &r)
+		if r.Run != d.Name() || r.Status != "cancelled" || r.ComparisonStatus != "cancelled" || r.Verdict != "unknown" {
+			t.Fatal("wrong terminal state")
+		}
 	}
 }
