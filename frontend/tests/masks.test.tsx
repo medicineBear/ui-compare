@@ -1,0 +1,29 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { MaskEditor, MaskSettings, defaultMasks, type MaskOptions } from '../src/masks'
+
+const value: MaskOptions = { ignoreTime: 'seconds', valueMasks: { dates: true, rules: ['synthetic-{数字}', '<tag>'] } }
+
+test('主界面只显示遮挡数量，默认关闭时间过滤，任务期间锁定选项', () => {
+  const empty = renderToStaticMarkup(<MaskSettings value={defaultMasks} onChange={() => {}}/>)
+  assert.match(empty, /value="off" selected=""/)
+  assert.doesNotMatch(empty, /<dialog|自定义遮挡（/)
+  const active = renderToStaticMarkup(<MaskSettings value={value} onChange={() => {}} disabled/>)
+  assert.match(active, /自定义遮挡（3）/)
+  assert.match(active, /value="seconds" selected=""/)
+  assert.doesNotMatch(active, /synthetic|&lt;tag|<tag>/)
+  assert.match(active, /disabled=""[^>]*>自定义遮挡/)
+})
+
+test('自定义遮挡编辑区区分应用和保存，提供时间示例、方案管理及明文提醒', () => {
+  const page = renderToStaticMarkup(<MaskEditor value={value} close={() => {}} onChange={() => {}}/>)
+  for (const label of ['<dialog', '只忽略秒数', '忽略时分秒', '忽略全部日期', '加载', '另存为', '覆盖保存', '重命名', '删除', '明文', '应用', '清空', '取消']) {
+    assert.ok(page.includes(label), label)
+  }
+  assert.match(page, /class="covered">03</)
+  assert.match(page, /synthetic-\{数字\}/)
+  assert.match(page, /&lt;tag&gt;/)
+  assert.doesNotMatch(page, /<tag>/)
+  assert.match(page, /autoComplete="off"/)
+})

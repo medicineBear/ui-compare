@@ -15,3 +15,9 @@ var Empty string
 
 // Summary omits labels, keys, selectors and document text inside the renderer.
 var Summary = "(" + discover + ")(null, true)"
+
+//go:embed scripts/preserve.js
+var Preserve string
+
+//go:embed scripts/ready.js
+var Ready string

@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { App, Preview } from '../src/preview'
 import { Offline, Outcome } from '../src/offline'
 import { TabList, reconcile, type EdgeState } from '../src/edge'
+import './masks.test'
 
 const samples = ['auto', 'demo', 'scene'].map(name =>
   JSON.parse(readFileSync('../examples/' + name + '.json', 'utf8'))

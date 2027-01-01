@@ -239,3 +239,4 @@ blankDoc.body.textContent='';
 blankDoc.body.childElementCount=1;
 assert.equal(isEmpty(),false);
 console.log('Read-only summary and frame scope checks passed');
+require('./masks.cjs');

@@ -1,0 +1,36 @@
+.mask-settings, .mask-time, .mask-row, .mask-save, .mask-heading, .mask-footer, .mask-confirm {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+}
+.mask-settings, .mask-time { font-size: 13px; color: var(--muted) }
+.mask-time select, .mask-editor select, .mask-editor textarea, .mask-confirm input {
+  background: white; color: #17263d; border: 1px solid #cbd4e1; border-radius: 7px; padding: 6px 10px; font: inherit;
+}
+.mask-editor {
+  width: min(620px, 94vw); max-height: 92vh; margin: auto; padding: 20px 24px 0;
+  border: 0; border-radius: 12px; color: #17263d; font-size: 13px; overflow-wrap: anywhere;
+}
+.mask-editor::backdrop { background: rgba(11, 24, 49, .35) }
+.mask-editor .mask-heading { justify-content: space-between; margin-bottom: 4px }
+.mask-heading h2 { font-size: 18px }
+.mask-heading button { color: var(--muted); font-size: 22px; line-height: 1.2 }
+.mask-editor p { color: var(--muted); line-height: 1.65 }
+.mask-editor .warning { color: #a34316 }
+.mask-editor .mask-notice { margin-top: 10px; color: #136c5f }
+.mask-editor .mask-config { border: 0; padding: 0; margin: 0; min-width: 0 }
+.mask-editor .mask-row { margin: 14px 0; gap: 12px }
+.mask-editor .mask-example { margin-left: auto; font: 13px/1.5 ui-monospace, Consolas, monospace }
+.mask-example .covered { color: transparent; background: #d2d8e0 }
+.mask-editor textarea { display: block; width: 100%; resize: vertical; margin: 6px 0; line-height: 1.6 }
+.mask-help { font-size: 12px; color: var(--muted); line-height: 1.8 }
+.mask-help summary { cursor: pointer; color: var(--blue) }
+.mask-help code { display: inline-block; width: 120px; font-size: inherit; color: #17263d }
+.mask-save { border-top: 1px solid var(--line); padding: 16px 0 10px; margin-top: 14px }
+.mask-save select { flex: 1; min-width: 100px; max-width: 100%; text-overflow: ellipsis }
+.mask-save button:not(.secondary), .mask-footer button:first-child { color: var(--blue) }
+.mask-editor .mask-confirm { padding: 12px; background: #f5f7fa; border-radius: 8px }
+.mask-confirm > :first-child { flex: 1; min-width: 0 }
+.mask-confirm input { margin-left: 8px; width: min(184px, 58%) }
+.mask-editor .mask-footer {
+  border-top: 1px solid var(--line); margin-top: 12px; padding: 12px 0; position: sticky; bottom: 0; background: white;
+}
+.mask-footer button:first-child { margin-right: auto }

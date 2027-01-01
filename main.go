@@ -35,6 +35,7 @@ func (d *desktop) assets() http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /api/scenarios", scenarioHandler(samples))
 	d.offline.routes(mux)
+	maskRoutes(mux)
 	mux.HandleFunc("GET /api/edge", d.edgeRequest)
 	mux.HandleFunc("POST /api/edge/{action}", d.edgeRequest)
 	mux.Handle("GET /", application.BundledAssetFileServer(frontend))

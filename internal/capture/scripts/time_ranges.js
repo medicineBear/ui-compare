@@ -1,6 +1,6 @@
-({mode, name, dates = false, rules = []}) => {
+({mode, name, dates = false, rules = []}, collect = null) => {
   // 仅创建文本范围。规则中的用户文字按字面匹配，不能执行正则或脚本。
-  if (!globalThis.Highlight || !globalThis.CSS?.highlights) return false;
+  if (!collect && (!globalThis.Highlight || !globalThis.CSS?.highlights)) return false;
   const clock = /(?<![0-9:])(?:[01]?\d|2[0-3]):[0-5]\d:[0-5]\d(?![0-9:])/g;
   const date = /(?<!\d)(?:\d{4}([-/.])(?:0?[1-9]|1[0-2])\1(?:0?[1-9]|[12]\d|3[01])|\d{4}年(?:0?[1-9]|1[0-2])月(?:0?[1-9]|[12]\d|3[01])日)(?!\d)/g;
   const values = {
@@ -8,14 +8,15 @@
     '{编号}': /^[a-zA-Z0-9０-９]+(?:[-_][a-zA-Z0-9０-９]+)*/u,
     '{日期}': new RegExp('^' + date.source)
   };
-  const marks = new Highlight();
+  const marks = collect ? null : new Highlight();
   const hits = new Set();
   function mark(node, start, end, id) {
     if (end <= start) return;
     const range = document.createRange();
     range.setStart(node, start);
     range.setEnd(node, end);
-    marks.add(range);
+    if (collect) collect(range);
+    else marks.add(range);
     if (id !== undefined) hits.add(id);
   }
   const selectors = rules.map((rule,i) => {
@@ -99,6 +100,6 @@
     }
   }
   visit(document);
-  CSS.highlights.set(name,marks);
+  if (!collect) CSS.highlights.set(name,marks);
   return {hits:Array.from(hits)};
 }
