@@ -1,0 +1,154 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+
+	"ui-compare/internal/capture"
+	"ui-compare/internal/comparison"
+	"ui-compare/internal/edge"
+	"ui-compare/internal/fixtures"
+)
+
+const demoUsage = `
+  browser-demo [--headless] [--auto]
+  complex-demo [--headless] [--login] [--dialog] [--ignore-time off|seconds|time] [--preview | --match-only]
+  两个演示均支持 [--output 输出目录] [--threshold 0..255]。预览不启动 Edge，不能与登录同时使用。`
+
+func runBrowserDemo(ctx context.Context, args []string, out io.Writer) int {
+	var d edge.DemoRun
+	f := flag.NewFlagSet(args[0], flag.ContinueOnError)
+	f.SetOutput(io.Discard)
+	output := f.String("output", "output", "")
+	threshold := f.Int("threshold", 12, "")
+	f.BoolVar(&d.Headless, "headless", false, "")
+	orders := args[0] == "complex-demo"
+	var preview bool
+	if orders {
+		f.BoolVar(&d.Login, "login", false, "")
+		f.BoolVar(&d.Dialog, "dialog", false, "")
+		f.BoolVar(&preview, "preview", false, "")
+		f.BoolVar(&d.MatchOnly, "match-only", false, "")
+		f.StringVar(&d.IgnoreTime, "ignore-time", "off", "")
+	} else {
+		f.BoolVar(&d.Auto, "auto", false, "")
+	}
+	err := f.Parse(args[1:])
+	if errors.Is(err, flag.ErrHelp) {
+		fmt.Fprintln(out, demoUsage)
+		return 0
+	}
+	if err != nil || f.NArg() != 0 || *output == "" || *threshold < 0 || *threshold > 255 ||
+		preview && (d.MatchOnly || d.Login) || orders && !slices.Contains([]string{"off", "seconds", "time"}, d.IgnoreTime) {
+		fmt.Fprintln(out, demoUsage)
+		return 1
+	}
+	if !orders {
+		data, err := samples.ReadFile("examples/demo.json")
+		if err == nil {
+			d.Simple, err = capture.ParseConfig(data)
+		}
+		if err != nil {
+			fmt.Fprintln(out, "无法读取内置嵌套框架演示")
+			return 1
+		}
+	}
+	if preview || d.MatchOnly {
+		return demoArtifacts(ctx, *output, &d, out)
+	}
+	r, err := comparison.RunCapture(ctx, *output, *threshold, nil, d.Produce)
+	if r != nil {
+		fmt.Fprintln(out, r.Status, r.Verdict, filepath.Join(r.Dir, "report.html"))
+	}
+	if err != nil {
+		fmt.Fprintln(out, err)
+		if r != nil && r.Status == "cancelled" {
+			return 130
+		}
+		return 1
+	}
+	if orders {
+		if !ordersAccepted(r, d.Score) {
+			fmt.Fprintln(out, "请核对单侧证据、华东仓固定行列覆盖率和第 7 行变化")
+			return 2
+		}
+		fmt.Fprintln(out, "订单验收通过，已检出华东仓变化")
+	} else if r.Status != "complete" || r.ComparisonStatus != "complete" {
+		return 2
+	}
+	return 0
+}
+
+func demoArtifacts(ctx context.Context, output string, d *edge.DemoRun, out io.Writer) int {
+	base, err := filepath.Abs(output)
+	if err == nil {
+		err = os.MkdirAll(base, 0700)
+	}
+	var dir string
+	if err == nil {
+		dir, err = os.MkdirTemp(base, "UICompare-")
+	}
+	if err != nil {
+		fmt.Fprintln(out, "无法创建演示目录")
+		return 1
+	}
+	fmt.Fprintln(out, "任务目录", dir)
+	if d.MatchOnly {
+		err = d.Produce(ctx, dir, func(string, int) error { return ctx.Err() })
+	} else if err = ctx.Err(); err == nil {
+		err = fixtures.Export(dir, d.Dialog)
+	}
+	if ctx.Err() == context.Canceled {
+		fmt.Fprintln(out, "操作者取消")
+		return 130
+	}
+	if err != nil {
+		fmt.Fprintln(out, err)
+		return 1
+	}
+	if d.MatchOnly {
+		fmt.Fprintln(out, filepath.Join(dir, "matching.html"))
+	} else {
+		fmt.Fprintln(out, filepath.Join(dir, "before.html"))
+		fmt.Fprintln(out, filepath.Join(dir, "after.html"))
+	}
+	return 0
+}
+
+// The main dashboard intentionally retains six single-sided items for
+// review. Passing the benchmark must not change the report's review status.
+func ordersAccepted(r *comparison.Result, score fixtures.Score) bool {
+	want := map[string]int{"added": 1, "removed": 1, "ambiguous": 4}
+	if score.Dialog {
+		want = map[string]int{"added": 0, "removed": 0, "ambiguous": 0}
+	}
+	if !score.Passed || r.Status != "complete" || !maps.Equal(r.SingleCounts, want) {
+		return false
+	}
+	var east string
+	for _, match := range score.Correct {
+		if match.Before == "east" {
+			east = match.Key
+		}
+	}
+	for _, row := range r.Regions {
+		if east == "" || row.Key != east || row.Changed == nil || *row.Changed == 0 {
+			continue
+		}
+		for _, side := range []string{"before", "after"} {
+			e := row.Sides[side]
+			if e == nil || !slices.Equal(e.Insets, []int{108, 30, 0, 0}) || e.Fixed == nil || !e.Fixed.Included || e.Fixed.Coverage == nil || *e.Fixed.Coverage != 1 {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}

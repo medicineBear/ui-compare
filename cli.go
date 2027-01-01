@@ -10,10 +10,13 @@ import (
 )
 
 func runCLI(ctx context.Context, args []string, out io.Writer) int {
-	const usage = "用法：UICompare demo [--missing] | images 旧版.png 新版.png | replay 原任务目录  [--output 输出目录] [--threshold 0..255]"
+	const usage = "用法：UICompare demo [--missing] | images 旧版.png 新版.png | replay 原任务目录  [--output 输出目录] [--threshold 0..255]" + demoUsage
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
 		fmt.Fprintln(out, usage)
 		return 0
+	}
+	if args[0] == "browser-demo" || args[0] == "complex-demo" {
+		return runBrowserDemo(ctx, args, out)
 	}
 	o := comparison.Options{Mode: args[0]}
 	args = args[1:]
