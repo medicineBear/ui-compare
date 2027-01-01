@@ -21,7 +21,7 @@ type Manager struct {
 	lifetime context.Context
 	stop     context.CancelFunc
 	active   *session
-	cleanup  func() // temporary local demo profile, if any
+	cleanup  func() // additional managed profile or disposable demo directory
 	// Cancellation of a launch or probe must not wait for the CDP lock.
 	pendingMu sync.Mutex
 	pending   context.CancelFunc

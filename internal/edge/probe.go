@@ -95,7 +95,7 @@ func (r *scan) detach(err error) error {
 		if err == errLost {
 			break
 		}
-		if e := r.call(r.ctx, "", "Target.detachFromTarget", map[string]string{"sessionId": sid}, nil); e == errLost {
+		if e := r.detachTarget(r.ctx, sid); e == errLost {
 			err = e
 		}
 	}
@@ -212,20 +212,16 @@ func (r *scan) verifyFrames() error {
 }
 
 func (r *scan) attach(id, parent string) (string, frameTree, error) {
-	var a struct{ SessionID string }
-	err := r.call(r.ctx, "", "Target.attachToTarget", map[string]any{"targetId": id, "flatten": true}, &a)
+	sid, err := r.attachTarget(r.ctx, id)
 	if err != nil {
 		return "", frameTree{}, err
 	}
-	if a.SessionID == "" {
-		return "", frameTree{}, errCommand
-	}
-	r.attached = append(r.attached, a.SessionID)
-	tree, err := r.tree(r.ctx, a.SessionID)
+	r.attached = append(r.attached, sid)
+	tree, err := r.tree(r.ctx, sid)
 	if err == nil && (tree.Frame.ID != id || tree.Frame.ParentID != parent) {
 		err = errFrameChange
 	}
-	return a.SessionID, tree, err
+	return sid, tree, err
 }
 
 type summary struct {

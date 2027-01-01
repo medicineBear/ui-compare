@@ -22,6 +22,7 @@ type CaptureOptions struct {
 	Config        *capture.Config
 	Auto          bool
 	Preview       *Preview
+	OnDiscovery   func(Discovery)
 }
 
 type updateFunc func(stage string, percent int) error
@@ -376,10 +377,7 @@ func (m *Manager) prepare(ctx context.Context, opts CaptureOptions, dir string, 
 						return err
 					}
 				}
-				if err := c.saveDiscovery(dir); err != nil {
-					return err
-				}
-				if err := c.config.ExportAutoContext(c.task, dir); err != nil {
+				if err := c.exportDiscovery(dir, opts.OnDiscovery); err != nil {
 					return err
 				}
 			} else if err := c.configured(); err != nil {

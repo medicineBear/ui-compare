@@ -28,10 +28,13 @@ var (
 // Commands are serialized by Manager. While waiting for a response, consume
 // navigation notifications in wire order, including those queued between calls.
 type protocol struct {
-	ws      *websocket.Conn
-	exited  <-chan struct{}
-	next    int
-	onEvent func(string, string, json.RawMessage)
+	// The CLI can bind two independent profiles. Session commands must
+	// follow the socket that attached the target, including OOPIFs.
+	sessions map[string]*protocol
+	ws       *websocket.Conn
+	exited   <-chan struct{}
+	next     int
+	onEvent  func(string, string, json.RawMessage)
 }
 
 func connect(ctx context.Context, port int, expectedPath string) (*protocol, error) {
@@ -92,6 +95,12 @@ func isEdge(product, agent string) bool {
 func (p *protocol) close() { _ = p.ws.CloseNow() }
 
 func (p *protocol) call(ctx context.Context, session, method string, params any, out any) error {
+	if session != "" && p.sessions != nil {
+		p = p.sessions[session]
+		if p == nil {
+			return errChanged
+		}
+	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	p.next++

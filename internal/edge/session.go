@@ -8,6 +8,7 @@ import (
 
 type session struct {
 	*protocol
+	profiles  *profilePair
 	scope     string
 	state     State
 	sequence  int
@@ -106,7 +107,7 @@ func (s *session) clear(ctx context.Context, notice string) error {
 	s.state.Bound = nil
 	s.state.Notice = notice
 	for _, d := range old {
-		err := s.call(ctx, "", "Target.detachFromTarget", map[string]string{"sessionId": d.sessionID}, nil)
+		err := s.detachTarget(ctx, d.sessionID)
 		if err == errLost {
 			return err
 		}
@@ -121,11 +122,11 @@ func (s *session) refresh(ctx context.Context) error {
 			return err
 		}
 	}
-	var targets struct{ TargetInfos []target }
-	if err := s.call(ctx, "", "Target.getTargets", nil, &targets); err != nil {
+	targets, err := s.targets(ctx)
+	if err != nil {
 		return err
 	}
-	s.list(targets.TargetInfos)
+	s.list(targets)
 	for i := range s.bound {
 		d := &s.bound[i]
 		if s.dirty || s.pages[d.targetID].tab.Key != d.tab.Key {
@@ -160,15 +161,12 @@ func (s *session) bind(ctx context.Context, pair Pair) error {
 		return err
 	}
 	for _, p := range []page{before, after} {
-		var attached struct{ SessionID string }
-		if err := s.call(ctx, "", "Target.attachToTarget", map[string]any{"targetId": p.targetID, "flatten": true}, &attached); err != nil {
+		sid, err := s.attachTarget(ctx, p.targetID)
+		if err != nil {
 			return err
 		}
-		if attached.SessionID == "" {
-			return errChanged
-		}
-		s.bound = append(s.bound, document{page: p, sessionID: attached.SessionID})
-		if err := s.call(ctx, attached.SessionID, "Page.enable", nil, nil); err != nil {
+		s.bound = append(s.bound, document{page: p, sessionID: sid})
+		if err := s.call(ctx, sid, "Page.enable", nil, nil); err != nil {
 			return err
 		}
 		if err := s.document(ctx, &s.bound[len(s.bound)-1]); err != nil {
@@ -189,7 +187,11 @@ func (s *session) bind(ctx context.Context, pair Pair) error {
 }
 
 func (s *session) activate(ctx context.Context, id string) error {
-	return s.call(ctx, "", "Target.activateTarget", map[string]string{"targetId": id}, nil)
+	p := s.ownerProtocol(id)
+	if p == nil {
+		return errChanged
+	}
+	return p.call(ctx, "", "Target.activateTarget", map[string]string{"targetId": id}, nil)
 }
 
 func (s *session) newTab(ctx context.Context) error {

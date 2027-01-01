@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
 
 	"ui-compare/internal/comparison"
 )
@@ -13,10 +14,14 @@ func runCLI(ctx context.Context, args []string, out io.Writer) int {
 	const usage = "用法：UICompare demo [--missing] | images 旧版.png 新版.png | replay 原任务目录  [--output 输出目录] [--threshold 0..255]" + demoUsage + "\n  desktop [--self-test]"
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
 		fmt.Fprintln(out, usage)
+		fmt.Fprintln(out, discoverUsage)
 		return 0
 	}
 	if args[0] == "browser-demo" || args[0] == "complex-demo" {
 		return runBrowserDemo(ctx, args, out)
+	}
+	if args[0] == "discover" {
+		return runLiveCLI(ctx, args, os.Stdin, out, os.Stderr)
 	}
 	if len(args) == 2 && args[0] == "desktop" && args[1] == "--self-test" || len(args) == 1 && args[0] == "--self-test" {
 		return desktopSelfTest(ctx, out)

@@ -34,7 +34,6 @@ func RunCaptureTo(ctx context.Context, dest Options, notify func(Progress), prod
 }
 
 func runTask(ctx context.Context, o Options, notify func(Progress), produce Produce) (*Result, error) {
-	start := time.Now()
 	if o.Threshold < 0 || o.Threshold > 255 {
 		return nil, errors.New("阈值应在 0 至 255 之间")
 	}
@@ -49,6 +48,35 @@ func runTask(ctx context.Context, o Options, notify func(Progress), produce Prod
 		defer out.root.Close()
 		ctx = context.WithValue(ctx, outputKey{}, out)
 	}
+	return runInDir(ctx, o, out, notify, produce)
+}
+
+// RunLive creates the private task before reading the scene or opening Edge,
+// so login, validation and launch failures also have a local failure report.
+func RunLive(ctx context.Context, discover bool, output string, threshold int, created func(string), produce Produce) (*Result, error) {
+	if produce == nil {
+		return nil, errors.New("缺少现场任务")
+	}
+	o := Options{Mode: "capture", Output: output, Threshold: threshold}
+	if discover {
+		o.Mode = "discover"
+	}
+	out, err := newRun(o)
+	if err != nil {
+		return nil, err
+	}
+	if out.root != nil {
+		defer out.root.Close()
+		ctx = context.WithValue(ctx, outputKey{}, out)
+	}
+	if created != nil {
+		created(out.dir)
+	}
+	return runInDir(ctx, o, out, nil, produce)
+}
+
+func runInDir(ctx context.Context, o Options, out *runOutput, notify func(Progress), produce Produce) (*Result, error) {
+	start := time.Now()
 	dir := out.dir
 	r := &Result{Dir: dir, ReportIdentity: out.report, Run: filepath.Base(dir), Scenario: o.Mode, Status: "running", Verdict: "unknown",
 		Threshold: o.Threshold, Engine: "Go", Errors: []string{}, Regions: []*Row{},
@@ -67,13 +95,20 @@ func runTask(ctx context.Context, o Options, notify func(Progress), produce Prod
 		}
 		return writeJSON(ctx, progressPath, progress)
 	}
-	err = execute(ctx, o, r, update, produce)
+	err := execute(ctx, o, r, update, produce)
 	if out.report != nil && out.report.checkDir() != nil {
 		return nil, errLocation
 	}
 	r.Elapsed = time.Since(start).Seconds()
 	if err == nil {
 		err = ctx.Err()
+	}
+	if err == nil && o.Mode == "discover" {
+		r.Status = "complete"
+		if writeJSON(ctx, progressPath, Progress{"complete", 100}) == nil {
+			return r, nil
+		}
+		err = errWrite
 	}
 	if err != nil {
 		r.Status = "failed"
@@ -134,6 +169,9 @@ func execute(ctx context.Context, o Options, r *Result, update func(string, int)
 	if produce != nil {
 		if err := produce(ctx, r.Dir, func(stage string, n int) error { return update(stage, 5+min(100, max(n, 0))*29/100) }); err != nil {
 			return err
+		}
+		if o.Mode == "discover" {
+			return nil
 		}
 	} else if o.Mode == "replay" {
 		if err := replay(ctx, o.Source, r.Dir); err != nil {
