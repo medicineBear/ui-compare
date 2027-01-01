@@ -15,6 +15,20 @@ UICompare discover --config scene.local.json --cdp-port 9222
 
 发现忽略已有区域，只输出统计、`discovery.json`、`scene.auto.local.json` 和进度，不采集截图，不检查业务状态或强制遮挡锚点。完整发现返回 0，有待确认项返回 2。支持 `--threshold 0..255`，仅校验范围。参数错误返回 2，任务失败返回 1，取消返回 130。已建任务的失败、取消会尝试写清单和本地报告。
 
+## 命令行采集
+
+```sh
+UICompare capture scene.local.json --output output --threshold 12
+UICompare capture scene.local.json --auto
+UICompare capture scene.local.json --cdp-port 9222
+```
+
+场景文件作为位置参数。与 `discover --config` 共用登录、标签绑定、框架授权、人工确认和取消流程。检查两侧业务状态及强制遮挡，失败即停止。采集只写入通过脱敏检查的截图，结束时尽力恢复现场。配置中的场景名和区域名会出现在报告中。请预先脱敏，并检查截图中其他未遮挡内容。
+
+默认按已有区域、单侧候选和手动绑定采集。若省略 `regions` 或指定 `--auto`，则重新发现区域并写入新任务，保留原文件。显式空数组且没有待确认项时只采集视口。比较后终端打印状态、判定和 `report.html` 的绝对路径。差异阈值默认为 12，取值 0–255。完整比较返回 0，部分完成或待复核返回 2。失败与取消同上。
+
+Go 的 `discovery.json` 沿用桌面精简结构，只含框架序号、深度、候选数量及区域结构等，不含原版的完整定位路径和来源。复用时请检查 `scene.auto.local.json`，特别是下方列出的待补字段。Windows GUI 发行包可能缺少控制台，现场命令应使用可读写终端的构建。
+
 ## Go 接口
 
 | 接口 | 用途 |
@@ -51,7 +65,7 @@ UICompare discover --config scene.local.json --cdp-port 9222
 
 ## 验收
 
-在仓库根目录运行以下检查。前端构建完成后，可用 `UI_COMPARE_EDGE=1 go test -tags production -count=1 -run 'TestLocal(CLIDiscover|ConfiguredExternal)' . ./internal/edge` 在临时配置验证本机 Edge 发现、拒绝、取消、单侧待确认和外部实例断开。
+在仓库根目录运行以下检查。前端构建完成后，可用 `UI_COMPARE_EDGE=1 go test -p 1 -tags production -count=1 -run 'TestLocal(CLI|ConfiguredLogin|ConfiguredExternal)' . ./internal/edge` 在临时配置验证本机 Edge 双会话登录恢复、发现、采集、拒绝、取消、遮挡失败、单侧复用和外部实例断开。`TestLocalCLICapture` 的合成滚动区应检出 400 个变化像素，两侧均命中规则 1。
 
 ```sh
 go test -count=1 -race -run '^Test(Config|SameTarget)' ./internal/capture

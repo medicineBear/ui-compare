@@ -1,10 +1,10 @@
 # UI Compare 功能清单与代码索引
 
-2027-01-02 · Go 基线 `go@5cd0dc7` · 11.6 增量 `d164059` · 11.8–11.10 更新至 `81b3962`、`9ef7f2e`、`875afb8` · 11.9 复验修正 `9d9029c`、`877e095` · 场景配置复核至 `0a71b7e`（本地集成 `24de335`） · 4.1–4.4、4.7 弹窗诊断更新至 `81b1f32` · [旧版差异基线](MIGRATION_GAPS.md)
+2027-01-02 · Go 基线 `go@5cd0dc7` · 11.6 增量 `d164059` · 11.7 增量 `6713274` · 11.8–11.10 更新至 `81b3962`、`9ef7f2e`、`875afb8` · 11.9 复验修正 `9d9029c`、`877e095` · 场景配置复核至 `0a71b7e`（本地集成 `24de335`） · 4.1–4.4、4.7 弹窗诊断更新至 `81b1f32` · [旧版差异基线](MIGRATION_GAPS.md)
 
 UI Compare 用于在本机对比新旧界面。可以从专用 Edge 采集两侧页面，也可以直接比较已脱敏的 PNG 或重放 v1 快照。报告分别说明采到了多少、哪些像素可比、发现了哪些变化。遇到无法自动配对的单侧截图，可人工复核后另存重算。
 
-本清单核对上述提交的界面、请求分发与 Go 实现。**105 项中，101 项已接通，2 项部分实现，2 项未接入。** 11.6 与 11.8–11.10 已在 macOS 验证本机合成页面和 Wails 自检。本批通过临时 Edge 验证 1.6–1.7、5.2、5.11–5.12、6.7、6.10 和 8.9 的配置执行、遮挡和区域身份复核。1.7 桌面尚不能导入任意场景，5.12 限于元素级保护。其余验证提示沿用基线。
+本清单核对上述提交的界面、请求分发与 Go 实现。**105 项中，102 项已接通，2 项部分实现，1 项未接入。** 11.6、11.7 与 11.8–11.10 已在 macOS 验证本机合成页面和 Wails 自检。本批通过临时 Edge 验证 1.6–1.7、5.2、5.11–5.12、6.7、6.10 和 8.9 的配置执行、遮挡和区域身份复核。1.7 桌面尚不能导入任意场景，5.12 限于元素级保护。其余验证提示沿用基线。
 
 **保存位置与命名更新**　`fee1102` 补齐 4.9、8.2、8.6、9.8 的旧桌面操作。这四项原有入口均已接通，模块 4、8、9 仍分别为 12、9、8 项已接通，总数不变。后续修复在预览确认、目录创建、任务写入和报告打开阶段核对保存位置与目标身份，路径或实际目标变动时停止并提示重新选择或确认。
 
@@ -26,8 +26,8 @@ UI Compare 用于在本机对比新旧界面。可以从专用 Edge 采集两侧
 | [8 对比报告与结果管理](#8-对比报告与结果管理) | 8.1–8.9 | 9 | 0 | 0 | 9 |
 | [9 人工复核与手动配对](#9-人工复核与手动配对) | 9.1–9.8 | 8 | 0 | 0 | 8 |
 | [10 离线对比](#10-离线对比) | 10.1–10.8 | 7 | 0 | 1 | 8 |
-| [11 命令行与自动化](#11-命令行与自动化) | 11.1–11.10 | 9 | 0 | 1 | 10 |
-| **合计** | **11 个模块** | **101** | **2** | **2** | **105** |
+| [11 命令行与自动化](#11-命令行与自动化) | 11.1–11.10 | 10 | 0 | 0 | 10 |
+| **合计** | **11 个模块** | **102** | **2** | **1** | **105** |
 
 ## 三条业务流程
 
@@ -49,7 +49,7 @@ UI Compare 用于在本机对比新旧界面。可以从专用 Edge 采集两侧
 | 1.4 | 场景规则查看 | 并排查看两侧地址、框架路径与选择器，按样例显示固定边界、允许来源、遮挡和采集限制。 | 已接通 |
 | 1.5 | JSON 配置查看 | 从「规则」切到「JSON」，查看当前内置场景的配置字段。 | 已接通 |
 | 1.6 | 场景配置导出 | 自动发现写出 `scene.auto.local.json`，固定本次实际范围为 page 或 dialog。移除查询参数、片段和遮挡原文，仍含来源及页面路径。 | 已接通 |
-| 1.7 | 自定义场景导入 | Go 接口可读取原版 JSON，在已绑定并授权的 Edge 上应用范围、状态、规则和区域。配置区域、手工绑定及待确认单侧项均在采集中复核定位。命令行 `discover --config` 已接入，桌面尚不能导入任意场景。独立桌面导入属扩展。 | 部分实现 |
+| 1.7 | 自定义场景导入 | Go 接口可读取原版 JSON，在已绑定并授权的 Edge 上应用范围、状态、规则和区域。配置区域、手工绑定及待确认单侧项均在采集中复核定位。命令行 `discover --config` 与 `capture` 已接入，桌面尚不能导入任意场景。独立桌面导入属扩展。 | 部分实现 |
 
 **关键代码**　[main.go](../main.go) · [main.tsx](../frontend/src/main.tsx) · [preview.tsx](../frontend/src/preview.tsx) · [scenarios.go](../scenarios.go) · [config.go](../internal/capture/config.go) · [config_export.go](../internal/capture/config_export.go) · [plan.go](../internal/edge/plan.go) · [collect.go](../internal/edge/collect.go)
 
@@ -250,14 +250,16 @@ UI Compare 用于在本机对比新旧界面。可以从专用 Edge 采集两侧
 | 11.4 | `demo --missing` | 用 `UICompare demo --missing` 模拟新版缺块，检查不完整证据的处理。 | 已接通 |
 | 11.5 | 任务退出码 | 一般比较完整返回 0，部分完成或待复核返回 2，失败返回 1，中断取消返回 130。订单演示按预设验收，自检另有退出码。 | 已接通 |
 | 11.6 | `discover` | `discover --demo` 使用本机合成页面，`discover --config 场景.json` 交互核对后发现区域。只导出清单和配置，不截图。 | 已接通 |
-| 11.7 | `capture` | 尚无按配置启动现场采集的命令，当前需从桌面「Edge 标签页」进入。 | 未接入 |
+| 11.7 | `capture` | `capture 场景.json` 按配置采集并生成报告。省略 `regions` 或加 `--auto` 会重新发现。空数组且无待确认项时只采集视口。 | 已接通 |
 | 11.8 | `browser-demo` | 临时 Edge 实采本机两层框架表格，默认按内置规则定位，`--auto` 改用自动发现。支持 `--headless`。 | 已接通 |
 | 11.9 | `complex-demo` | 核对两侧框架数量、最大深度和配对，再实采验收华东仓第 7 行状态格。支持模拟登录、弹窗和时间过滤。`--match-only` 只探测评分，`--preview` 只导出离线页面。 | 已接通 |
 | 11.10 | `desktop --self-test` | 启动真实 Wails 窗口，检查场景加载、同名合成标签重排和交换绑定，并验证临时合成报告。无参数或 `desktop` 正常启动。 | 已接通 |
 
-**关键代码**　[cli.go](../cli.go) · [cli_live.go](../cli_live.go) · [configured.go](../internal/edge/configured.go) · [discover.go](../internal/edge/discover.go) · [cli_live_test.go](../cli_live_test.go) · [main.go](../main.go) · [run.go](../internal/comparison/run.go) · [cli_demo.go](../cli_demo.go) · [demo_run.go](../internal/edge/demo_run.go) · [demo.go](../internal/edge/demo.go) · [score.go](../internal/fixtures/score.go) · [desktop_check.go](../desktop_check.go) · [desktop_check.js](../desktop_check.js) · [cli_demo_test.go](../cli_demo_test.go) · [cli_demo_faults_test.go](../cli_demo_faults_test.go) · [desktop_check_test.go](../desktop_check_test.go) · [MIGRATION_PROGRESS.md](MIGRATION_PROGRESS.md)
+**关键代码**　[cli.go](../cli.go) · [cli_live.go](../cli_live.go) · [configured.go](../internal/edge/configured.go) · [discover.go](../internal/edge/discover.go) · [collect.go](../internal/edge/collect.go) · [cli_capture_test.go](../cli_capture_test.go) · [cli_live_test.go](../cli_live_test.go) · [main.go](../main.go) · [run.go](../internal/comparison/run.go) · [cli_demo.go](../cli_demo.go) · [demo_run.go](../internal/edge/demo_run.go) · [demo.go](../internal/edge/demo.go) · [score.go](../internal/fixtures/score.go) · [desktop_check.go](../desktop_check.go) · [desktop_check.js](../desktop_check.js) · [cli_demo_test.go](../cli_demo_test.go) · [cli_demo_faults_test.go](../cli_demo_faults_test.go) · [desktop_check_test.go](../desktop_check_test.go) · [MIGRATION_PROGRESS.md](MIGRATION_PROGRESS.md)
 
 **最小验证**　在可读取退出码的终端用默认参数运行程序的 `demo` 和 `demo --missing`，预期分别返回 0 和 2。核对两份清单均检出变化，再用帮助信息核对当前命令。安装 Edge 后运行 `UICompare discover --demo`，应返回 0，两侧各发现 2 个子框架、1 个区域。检查 `discovery.json` 和 `scene.auto.local.json`，确认没有 PNG、快照和对比报告。
+
+在 macOS 运行 `UI_COMPARE_EDGE=1 go test -count=1 -tags production -run '^TestLocalCLICapture$' .`。测试在临时目录启动两套专用配置并打开本机合成页面。手写区域和重新发现均应检出 400 个变化像素，单独采集视口返回 2，强制遮挡缺失返回 1 且没有截图。
 
 - **11.8**　运行 `UICompare browser-demo --headless`，再加 `--auto` 重测。两次表格均应有 800 个变化像素，差异框为 `[140,610,40,20]`。
 - **11.9**　运行 `UICompare complex-demo --headless`，核对含根框架数旧 7 新 9、7 对正确、6 份单侧证据、`complete / review` 和退出码 0。加 `--login --dialog` 后含根框架数旧 4 新 5，2 对正确、无单侧证据。两种范围的最大深度均为旧 3 新 4。框架异常返回 1 并停止截图，错行或阈值 255 未检出预期变化返回 2。见[故障回归](fixtures.md#复杂订单故障回归)。
@@ -275,8 +277,8 @@ UI Compare 用于在本机对比新旧界面。可以从专用 Edge 采集两侧
 | `before/snapshot.json`、`after/snapshot.json` | 生成或重放两侧 v1 快照时 | 记录场景、显示环境、区域、分块引用等，供复算 |
 | `before/*.png`、`after/*.png` | 采集、导入、模拟或重放时 | 保存两侧的视口、分块或导入图，须与对应快照一起保留 |
 | `diff/` | 按区域比较时 | 存放两侧拼接图、可生成的差异图和局部对照 |
-| `discovery.json` | 现场自动发现时 | 核查两侧的框架和滚动区域清单 |
-| `scene.auto.local.json` | 现场自动发现时 | 留存处理过的场景配置，仍含来源和页面路径，仅限受控环境 |
+| `discovery.json` | 自动发现时（含只发现） | 核查两侧的框架和滚动区域清单 |
+| `scene.auto.local.json` | 自动发现时（含只发现） | 留存处理过的场景配置，仍含来源和页面路径，仅限受控环境 |
 | `before.html`、`after.html` | 仅 `complex-demo --preview` | 可离线打开的合成订单页面 |
 | `matching.json`、`matching.html` | 复杂演示自动配对后 | 核对正确、误配、漏配、待确认项及各侧框架异常 |
 | `login.json` | 复杂演示检查模拟登录路径时 | 两侧合成步骤及是否通过 |
@@ -287,9 +289,9 @@ UI Compare 用于在本机对比新旧界面。可以从专用 Edge 采集两侧
 
 - **授权与数据**　只使用获准的专用浏览器和测试数据。操作者须核实外部实例的配置与监听范围。离线输入须先脱敏，重放沿用原遮挡结果，修改遮挡规则须重新采集。本机方案明文保存，跨节点文字、自绘内容、图片和 Canvas 需要人工核查。见[遮挡说明](masks.md)。
 - **覆盖与判定**　每个区域最多 1,200 万像素，每区每轮最多 100 块。虚拟列表、父级裁剪、预算耗尽和拼接冲突会影响结果。视口与滚动区域可能重复包含同一处变化，区域合计不能直接当作整页去重数。漏采、遮挡或无共同可比像素均不能证明相同。见[滚动分块](tiles.md)。
-- **入口范围**　命令行发现可读取配置，桌面尚不能导入任意场景。11.7 的原版命令未接入，10.8 双 PDF 对比属于已暂停的新增需求。见[配置兼容](config.md)和[迁移进度](MIGRATION_PROGRESS.md)。
+- **入口范围**　命令行发现和采集可读取配置，桌面尚不能导入任意场景。10.8 双 PDF 对比属于已暂停的新增需求。见[配置兼容](config.md)和[迁移进度](MIGRATION_PROGRESS.md)。
 - **合成演示与自检**　演示仅使用临时 Edge 和本机合成站点，导出的临时地址随任务结束失效。模拟登录只检查本机合成页面的原标签恢复，不验证业务登录。离线预览不启动 Edge，仅评分模式不截图，两者新建任务后失败或中断保留脱敏 `manifest.json`。自检使用真实桌面窗口和模拟标签，不连接 Edge，不保留临时报告。
-- **现场命令**　默认启动两个独立持久配置，`--cdp-port` 只接入经人工确认的本机专用 Edge。跨源框架同时需要配置授权和人工确认。Go 探测会阻止未获准框架进入发现流程。参数语法错误返回 2，已建任务的失败返回 1，取消返回 130。发现有待确认项时返回 2。
+- **现场命令**　默认启动两个独立持久配置，`--cdp-port` 只接入经人工确认的本机专用 Edge。跨源框架同时需要配置授权和人工确认。Go 探测会阻止未获准框架进入发现流程。参数语法错误返回 2，已建任务的失败返回 1，取消返回 130。发现有待确认项、采集不完整或需复核时返回 2。交互命令需要可读写的控制台。
 - **目标机验收**　已有记录覆盖 macOS 上的 Edge 合成页面和 Windows 交叉编译。仍需在 Windows 执行发行构建，并在目标机 WebView2 验证启动、原生选框、缩放、滚动条、点选、取消恢复、报告打开和退出。
 - **业务环境验收**　还需在获准环境验证企业浏览器策略、登录状态、多层跨站框架授权与失效、真实遮挡和重放一致性。本机合成订单已验证完整覆盖、冻结列交叉区和弹窗背景排除，结果仅适用于该样例。见[合成演示](fixtures.md)和[原版验收值](../examples/README.md)。
 

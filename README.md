@@ -4,7 +4,7 @@
 
 Go + Wails v3 桌面版可以连接专用 Edge，绑定并探测新旧标签页，采集页面、弹窗或手动选区，生成脱敏快照和本机报告。也能对比两张已脱敏 PNG、重放原版 v1 快照、手动配对单侧证据和预览三个内置场景。场景预览不会访问配置中的网址。
 
-Go 版独立构建，运行时无需 Python、Node.js 或其他工作树中的文件。现场采集从桌面进入。命令行支持离线任务、[本机 Edge 演示和桌面自检](docs/fixtures.md)，原版场景文件的读取、校验和脱敏导出已在 [Go 接口](docs/config.md) 中实现。
+Go 版独立构建，运行时无需 Python、Node.js 或其他工作树中的文件。现场采集可从桌面或命令行进入。命令行支持离线任务、[本机 Edge 演示和桌面自检](docs/fixtures.md)，以及按场景配置的发现与采集，详见[配置和授权流程](docs/config.md)。
 
 ## Edge 连接与标签页绑定
 
@@ -84,11 +84,14 @@ bin/UICompare demo --missing
 bin/UICompare browser-demo --headless --auto
 bin/UICompare complex-demo --headless --login --dialog
 bin/UICompare desktop --self-test
+bin/UICompare discover --demo
 bin/UICompare images old.png new.png --output output --threshold 12
 bin/UICompare replay output/UICompare-123456 --threshold 255
 ```
 
-输出父目录默认为 `output`。一般对比任务返回 0 表示完整比较，含检出变化的情况。2 表示部分完成或有单侧区域待复核，1 表示失败，130 表示收到中断并取消。Windows GUI 发行包可能没有控制台输出，建议通过桌面窗口操作。
+已获准的测试页面可用 `bin/UICompare discover --config scene.local.json` 只发现区域，或用 `bin/UICompare capture scene.local.json` 采集并比较。`capture` 可加 `--auto` 重新发现。两者默认使用 `.profiles/before` 和 `.profiles/after`，保留登录状态。`--cdp-port` 仅用于人工核对过的本机专用 Edge。请在可交互的终端完成登录和授权，勿分发配置及登录目录。
+
+输出父目录默认为 `output`。退出码 0 表示发现或比较完整，含检出变化的情况。2 表示部分完成或有单侧区域待复核，现场命令参数语法错误也返回 2。1 表示失败，130 表示中断取消。Windows GUI 发行包可能没有控制台输出，建议通过桌面窗口操作。
 
 浏览器演示仅使用临时 Edge 和本机合成页面。复杂订单主页面保留预期的 6 份单侧证据，验收通过仍返回 0。框架数量或最大深度异常时返回 1 并停止采集，华东仓变化落在第 7 行状态格外时返回 2。桌面自检会启动真实窗口，使用合成标签和临时报告，自动退出。详见[参数、产物及退出码](docs/fixtures.md#命令行实采和桌面自检)。
 
