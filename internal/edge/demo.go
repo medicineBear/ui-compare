@@ -91,8 +91,20 @@ func (m *Manager) prepareDemo(ctx context.Context, site *fixtures.Site, c fixtur
 				return Access{}, err
 			}
 			if i == 0 {
-				if err := s.waitDemo(ctx, site, sid, url+"home", `a[href="./"]`); err != nil {
+				// The old side lands on a synthetic home page. Reopen only
+				// the site's original target in this same disposable tab.
+				if err := s.waitDemo(ctx, site, sid, url+"home", ""); err != nil {
 					return Access{}, err
+				}
+				if !site.Owns(c.Before) {
+					return Access{}, errDemo
+				}
+				var navigation struct{ ErrorText string }
+				if err := s.call(ctx, sid, "Page.navigate", map[string]string{"url": c.Before}, &navigation); err != nil {
+					return Access{}, err
+				}
+				if navigation.ErrorText != "" {
+					return Access{}, errDemo
 				}
 			}
 		}

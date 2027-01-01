@@ -110,8 +110,8 @@ func TestLoginStages(t *testing.T) {
 		fetch(t, root+"east/0", "GET", "", "", 404)
 		if i == 0 {
 			page := fetch(t, root+"home", "GET", "", match[1], 200)
-			if !strings.Contains(page, `href="./"`) {
-				t.Fatal("missing order link")
+			if !strings.Contains(page, "当前位于首页") || strings.Contains(page, "href=") {
+				t.Fatal("the home fixture must require target recovery without a link")
 			}
 			fetch(t, embedded, "GET", "", "", 404)
 		}

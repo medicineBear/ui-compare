@@ -156,7 +156,7 @@ func (s *Site) loggedContent(req *http.Request, url, content, cookie string) str
 			return loginDocument(side, cookie)
 		case url == root+"home":
 			s.steps[side] = append(path, "home")
-			return document(`<nav><b>澄川商贸</b></nav><main><h1>登录成功，当前位于首页</h1><a href="./">返回订单工作台</a></main>`)
+			return document(`<nav><b>澄川商贸</b></nav><main><h1>登录成功，当前位于首页</h1></main>`)
 		default:
 			s.steps[side] = append(path, "orders")
 			return content
