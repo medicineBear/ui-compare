@@ -51,28 +51,35 @@ func (d *desktop) assets() http.Handler {
 
 func main() {
 	// Launch Services may supply process and AppKit switches to a GUI launch.
-	if len(os.Args) > 1 && !strings.HasPrefix(os.Args[1], "-psn_") && !strings.HasPrefix(os.Args[1], "-NS") {
+	desktopLaunch := len(os.Args) == 1 || len(os.Args) == 2 && os.Args[1] == "desktop"
+	if !desktopLaunch && !strings.HasPrefix(os.Args[1], "-psn_") && !strings.HasPrefix(os.Args[1], "-NS") {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 		code := runCLI(ctx, os.Args[1:], os.Stdout)
 		stop()
 		os.Exit(code)
 	}
-	tasks := newDesktop()
-	app := application.New(application.Options{
+	options, window := newDesktop().options()
+	app := application.New(options)
+	app.Window.NewWithOptions(window)
+	if err := app.Run(); err != nil {
+		reportError(err)
+		log.Fatal("UI Compare 启动失败")
+	}
+}
+
+func (tasks *desktop) options() (application.Options, application.WebviewWindowOptions) {
+	options := application.Options{
 		Name:         "UI Compare",
 		Assets:       application.AssetOptions{Handler: tasks.assets(), DisableLogging: true},
 		OnShutdown:   tasks.shutdown,
 		Mac:          application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: true},
 		ErrorHandler: reportError,
-	})
-	app.Window.NewWithOptions(application.WebviewWindowOptions{
+	}
+	window := application.WebviewWindowOptions{
 		Title: "UI Compare",
 		Width: 1060, Height: 720, MinWidth: 760, MinHeight: 560,
 		BackgroundColour: application.NewRGB(246, 247, 249),
 		URL:              "/",
-	})
-	if err := app.Run(); err != nil {
-		reportError(err)
-		log.Fatal("UI Compare 启动失败")
 	}
+	return options, window
 }
