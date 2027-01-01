@@ -1,4 +1,4 @@
-(scope = null, summary = false) => {
+(scope = null, summary = false, structural = false) => {
   // 一次读取当前文档的开放 DOM，不触发滚动、点击或业务事件。
   const root = document.scrollingElement;
   const all = [];
@@ -26,7 +26,7 @@
     for (const c of e.classList) if (token(c)) choices.push('.'+c);
     const tag = e.localName;
     if (['iframe','frame','html','body'].includes(tag)) choices.push(tag);
-    let sel = choices.find(unique);
+    let sel = !structural && choices.find(unique);
     if (!sel) {
       const parts = [];
       for (let n=e; n; n=n.parentElement) {
@@ -79,7 +79,7 @@
     const axes=(sw>w && permits(s.overflowX) ? 'x' : '')+
       (sh>h && permits(s.overflowY) ? 'y' : '');
     if (!axes) continue;
-    if (summary && visible) visible=shown(e);
+    if (visible) visible=shown(e);
     const identityFields = summary ? {} : {...identity(e),selector:anchor(e)};
     const item = {...identityFields,axes,visible,
       kind:isRoot?'document':'element',viewport:[w,h],extent:[sw,sh],

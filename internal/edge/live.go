@@ -65,10 +65,13 @@ type liveRun struct {
 }
 
 type livePage struct {
-	doc     *liveDoc
-	tab     document
-	frames  []*liveDoc
-	skipped []comparison.SkippedFrame
+	doc      *liveDoc
+	tab      document
+	frames   []*liveDoc
+	skipped  []comparison.SkippedFrame
+	scope    dialogScope
+	state    *element
+	baseline string
 }
 
 type liveDoc struct {
@@ -214,10 +217,16 @@ func (r *liveRun) guard() error {
 	if err := r.perform(r.ctx, "refresh", Request{}); err != nil {
 		return err
 	}
+	if err := r.check(); err != nil {
+		return err
+	}
 	if err := r.verifyFrames(); err != nil {
 		return err
 	}
 	for _, page := range r.pages {
+		if err := page.verifyScope(); err != nil {
+			return err
+		}
 		for _, doc := range page.frames {
 			if doc.parent != nil {
 				var owner host

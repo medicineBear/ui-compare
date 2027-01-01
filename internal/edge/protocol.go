@@ -119,6 +119,12 @@ func (p *protocol) call(ctx context.Context, session, method string, params any,
 			}
 			continue
 		}
+		// When a child renderer has already detached, the browser itself
+		// rejects the pending command without a sessionId. Never accept a
+		// result on another session, but keep the parent socket usable.
+		if msg.ID == p.next && msg.SessionID == "" && msg.Error != nil && msg.Result == nil {
+			return errCommand
+		}
 		if msg.ID != p.next || msg.SessionID != session {
 			return errLost
 		}

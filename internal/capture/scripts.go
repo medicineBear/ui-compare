@@ -5,7 +5,7 @@ package capture
 import _ "embed"
 
 //go:embed scripts/discover.js
-var discover string
+var Discover string
 
 //go:embed scripts/owner.js
 var Owner string
@@ -14,7 +14,13 @@ var Owner string
 var Empty string
 
 // Summary omits labels, keys, selectors and document text inside the renderer.
-var Summary = "(" + discover + ")(null, true)"
+var Summary = "(" + Discover + ")(null, true)"
+
+//go:embed scripts/dialog.js
+var Dialog string
+
+//go:embed scripts/picker.js
+var Picker string
 
 //go:embed scripts/preserve.js
 var Preserve string
