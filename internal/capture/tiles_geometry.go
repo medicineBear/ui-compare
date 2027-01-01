@@ -1,0 +1,128 @@
+package capture
+
+import (
+	_ "embed"
+	"errors"
+	"math"
+)
+
+// GeometryJS measures an element or a frame owner in its own document.
+// It can be used as a CDP functionDeclaration or called with an explicit element.
+//
+//go:embed scripts/geometry.js
+var GeometryJS string
+
+// HideOverlayJS returns a cleanup function. The caller must retain the handle
+// and invoke it even if a subsequent measurement or screenshot fails.
+//
+//go:embed scripts/geometry_overlay.js
+var HideOverlayJS string
+
+const ScrollJS = `function(x, y) {
+  if (!this.isConnected) throw Error('detached');
+  this.scrollTo({left:x, top:y, behavior:'instant'});
+  return true;
+}`
+
+// Measurement uses local CSS coordinates. Keep fractional origins until every
+// ancestor iframe has been applied, including the outermost one.
+type Measurement struct {
+	X, Y, L, T, R, D, SX, SY float64
+	W, H, Width, Height      int
+	Gutter                   [2]float64
+	Corners                  [][]float64
+	RTL, Unsupported         bool
+}
+
+// Geometry is the clipping and placement information for one scroll position.
+// Clip is [left,top,right,bottom) in the top viewport; Bounds is [x,y,w,h]
+// before clipping. Corner coordinates are relative to the top left of Clip.
+type Geometry struct {
+	Size    [2]int      `json:"size"`
+	Window  [2]int      `json:"window"`
+	Bounds  [4]int      `json:"bounds"`
+	Clip    [4]int      `json:"clip"`
+	Gutter  [2]float64  `json:"gutter"`
+	Scroll  [2]float64  `json:"scroll"`
+	Offset  [2]int      `json:"offset"`
+	Corners [][]float64 `json:"corners,omitempty"`
+}
+
+var errGeometry = errors.New("滚动容器几何信息无效")
+
+func checkCorners(corners [][]float64) error {
+	for _, v := range corners {
+		if len(v) != 6 || math.Abs(v[2]) != 1 || math.Abs(v[3]) != 1 || v[4] <= 0 || v[5] <= 0 {
+			return errGeometry
+		}
+		for _, value := range v {
+			if math.IsNaN(value) || math.IsInf(value, 0) {
+				return errGeometry
+			}
+		}
+	}
+	return nil
+}
+
+func shiftCorners(corners [][]float64, x, y float64) [][]float64 {
+	if len(corners) == 0 {
+		return nil
+	}
+	out := make([][]float64, 0, len(corners))
+	for _, v := range corners {
+		out = append(out, []float64{v[0] + x, v[1] + y, v[2], v[3], v[4], v[5]})
+	}
+	return out
+}
+
+// ComposeGeometry converts a measurement to top-level CSS pixels. Supply
+// frame owners from the closest parent outwards. An empty Clip is deliberate:
+// if an element vanishes mid-round the caller must retain the drift diagnosis.
+func ComposeGeometry(m Measurement, owners ...Measurement) (Geometry, error) {
+	if m.RTL {
+		return Geometry{}, errors.New("暂不支持 RTL 横向滚动")
+	}
+	if m.W < 0 || m.H < 0 || m.Width < 0 || m.Height < 0 {
+		return Geometry{}, errGeometry
+	}
+	x, y := m.X, m.Y
+	l, t := max(x, m.L), max(y, m.T)
+	r, b := min(x+float64(m.W), m.R), min(y+float64(m.H), m.D)
+	var corners [][]float64
+	for i, p := range append([]Measurement{m}, owners...) {
+		if p.Unsupported {
+			return Geometry{}, errors.New("暂不支持旋转或缩放的容器")
+		}
+		for _, v := range [...]float64{p.X, p.Y, p.L, p.T, p.R, p.D, p.SX, p.SY, p.Gutter[0], p.Gutter[1]} {
+			if math.IsNaN(v) || math.Abs(v) > 1<<30 {
+				return Geometry{}, errGeometry
+			}
+		}
+		if err := checkCorners(p.Corners); err != nil {
+			return Geometry{}, err
+		}
+		if i != 0 {
+			x, y = x+p.X, y+p.Y
+			l, t = max(p.L, l+p.X), max(p.T, t+p.Y)
+			r, b = min(p.R, r+p.X), min(p.D, b+p.Y)
+			corners = shiftCorners(corners, p.X, p.Y)
+		}
+		corners = append(corners, p.Corners...)
+	}
+	ox, oy := int(math.Ceil(x)), int(math.Ceil(y))
+	clip := [4]int{int(math.Ceil(l)), int(math.Ceil(t)), int(math.Floor(r)), int(math.Floor(b))}
+	// Preserve the full client box if the trailing edge was not clipped.
+	// Rounding both ends inwards would otherwise lose one row or column.
+	if math.Abs(r-(x+float64(m.W))) <= 1e-6 {
+		clip[2] = ox + m.W
+	}
+	if math.Abs(b-(y+float64(m.H))) <= 1e-6 {
+		clip[3] = oy + m.H
+	}
+	return Geometry{
+		Size: [2]int{m.Width, m.Height}, Window: [2]int{m.W, m.H}, Bounds: [4]int{ox, oy, m.W, m.H},
+		Clip: clip, Gutter: m.Gutter, Scroll: [2]float64{m.SX, m.SY},
+		Offset:  [2]int{int(math.RoundToEven(m.SX)) + clip[0] - ox, int(math.RoundToEven(m.SY)) + clip[1] - oy},
+		Corners: shiftCorners(corners, -float64(clip[0]), -float64(clip[1])),
+	}, nil
+}
