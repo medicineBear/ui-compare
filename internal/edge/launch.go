@@ -75,7 +75,7 @@ func activePort(file string) (int, string) {
 	return port, lines[1]
 }
 
-func launchProfile(ctx context.Context, profile string, headless bool) (*protocol, error) {
+func launchProfile(ctx context.Context, profile string, headless bool, extraFlags ...string) (*protocol, error) {
 	exe := executable()
 	if exe == "" || os.MkdirAll(profile, 0700) != nil {
 		return nil, errLaunch
@@ -86,6 +86,7 @@ func launchProfile(ctx context.Context, profile string, headless bool) (*protoco
 	file := filepath.Join(profile, "DevToolsActivePort")
 	_, previous := activePort(file)
 	args := []string{"--user-data-dir=" + profile, "--remote-debugging-address=127.0.0.1", "--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check"}
+	args = append(args, extraFlags...)
 	if headless {
 		args = append(args, "--headless=new", "--disable-background-networking")
 	}

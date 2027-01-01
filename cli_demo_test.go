@@ -139,7 +139,11 @@ func TestLocalDemoCLI(t *testing.T) {
 		{"no-diff", []string{"complex-demo", "--dialog", "--threshold", "255"}, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			dir := demoCommand(t, t.Context(), tc.code, append(tc.args, "--headless")...)
+			args := tc.args
+			if os.Getenv("UI_COMPARE_EDGE_VISIBLE") != "1" {
+				args = append(args, "--headless")
+			}
+			dir := demoCommand(t, t.Context(), tc.code, args...)
 			if tc.name != "configured" {
 				demoFile(t, dir, "discovery.json", nil)
 				demoFile(t, dir, "scene.auto.local.json", nil)

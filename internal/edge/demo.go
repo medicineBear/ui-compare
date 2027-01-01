@@ -38,7 +38,10 @@ func StartDemo(parent context.Context, site *fixtures.Site, headless bool) (*Man
 			time.Sleep(100 * time.Millisecond)
 		}
 	}
-	p, err := launchProfile(ctx, profile, headless)
+	// The top-level metrics override alone can leave cross-process frames
+	// at the display's native scale. Keep the entire disposable browser at
+	// the fixture's 1:1 scale so frame masks and screenshots agree.
+	p, err := launchProfile(ctx, profile, headless, "--force-device-scale-factor=1")
 	if err == nil {
 		m.active, err = start(ctx, p, true)
 		if err != nil {
