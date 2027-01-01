@@ -1,6 +1,6 @@
 # UI Compare 功能清单与代码索引
 
-2027-01-01 · Go 基线 `go@5cd0dc7` · 11.8–11.10 更新至 `81b3962`、`9ef7f2e`、`875afb8`
+2027-01-02 · Go 基线 `go@5cd0dc7` · 11.8–11.10 更新至 `81b3962`、`9ef7f2e`、`875afb8` · 11.9 复验修正 `9d9029c`、`877e095`
 
 UI Compare 用于在本机对比新旧界面。可以从专用 Edge 采集两侧页面，也可以直接比较已脱敏的 PNG 或重放 v1 快照。报告分别说明采到了多少、哪些像素可比、发现了哪些变化。遇到无法自动配对的单侧截图，可人工复核后另存重算。
 
@@ -236,15 +236,15 @@ UI Compare 用于在本机对比新旧界面。可以从专用 Edge 采集两侧
 | 11.6 | `discover` | 尚无按场景配置只执行浏览器发现的命令，桌面现场采集包含自动发现步骤。 | 未接入 |
 | 11.7 | `capture` | 尚无按配置启动现场采集的命令，当前需从桌面「Edge 标签页」进入。 | 未接入 |
 | 11.8 | `browser-demo` | 临时 Edge 实采本机两层框架表格，默认按内置规则定位，`--auto` 改用自动发现。支持 `--headless`。 | 已接通 |
-| 11.9 | `complex-demo` | 实采本机合成订单并验收配对和华东仓差异，支持模拟登录、弹窗和时间过滤。`--match-only` 只探测评分，`--preview` 只导出离线页面。 | 已接通 |
+| 11.9 | `complex-demo` | 核对两侧框架数量、最大深度和配对，再实采验收华东仓第 7 行状态格。支持模拟登录、弹窗和时间过滤。`--match-only` 只探测评分，`--preview` 只导出离线页面。 | 已接通 |
 | 11.10 | `desktop --self-test` | 启动真实 Wails 窗口，检查场景加载、同名合成标签重排和交换绑定，并验证临时合成报告。无参数或 `desktop` 正常启动。 | 已接通 |
 
-**关键代码**　[cli.go](../cli.go) · [main.go](../main.go) · [run.go](../internal/comparison/run.go) · [cli_demo.go](../cli_demo.go) · [demo_run.go](../internal/edge/demo_run.go) · [demo.go](../internal/edge/demo.go) · [score.go](../internal/fixtures/score.go) · [desktop_check.go](../desktop_check.go) · [desktop_check.js](../desktop_check.js) · [cli_demo_test.go](../cli_demo_test.go) · [desktop_check_test.go](../desktop_check_test.go) · [MIGRATION_PROGRESS.md](MIGRATION_PROGRESS.md)
+**关键代码**　[cli.go](../cli.go) · [main.go](../main.go) · [run.go](../internal/comparison/run.go) · [cli_demo.go](../cli_demo.go) · [demo_run.go](../internal/edge/demo_run.go) · [demo.go](../internal/edge/demo.go) · [score.go](../internal/fixtures/score.go) · [desktop_check.go](../desktop_check.go) · [desktop_check.js](../desktop_check.js) · [cli_demo_test.go](../cli_demo_test.go) · [cli_demo_faults_test.go](../cli_demo_faults_test.go) · [desktop_check_test.go](../desktop_check_test.go) · [MIGRATION_PROGRESS.md](MIGRATION_PROGRESS.md)
 
 **最小验证**　在可读取退出码的终端用默认参数运行程序的 `demo` 和 `demo --missing`，预期分别返回 0 和 2。核对两份清单均检出变化，再用帮助信息核对当前命令。
 
 - **11.8**　运行 `UICompare browser-demo --headless`，再加 `--auto` 重测。两次表格均应有 800 个变化像素，差异框为 `[140,610,40,20]`。
-- **11.9**　运行 `UICompare complex-demo --headless`，核对 7 对正确、6 份单侧证据、`complete / review` 和退出码 0。加 `--login --dialog` 时应为 2 对、无单侧证据，另加 `--threshold 255` 时应因未检出华东仓变化返回 2。
+- **11.9**　运行 `UICompare complex-demo --headless`，核对含根框架数旧 7 新 9、7 对正确、6 份单侧证据、`complete / review` 和退出码 0。加 `--login --dialog` 后含根框架数旧 4 新 5，2 对正确、无单侧证据。两种范围的最大深度均为旧 3 新 4。框架异常返回 1 并停止截图，错行或阈值 255 未检出预期变化返回 2。见[故障回归](fixtures.md#复杂订单故障回归)。
 - **11.10**　在图形会话运行 `UICompare desktop --self-test`，预期自动退出并返回 0。界面校验失败返回 2，临时报告校验失败返回 3。详见[合成演示与自检](fixtures.md)。
 
 ## 任务产物
@@ -262,7 +262,7 @@ UI Compare 用于在本机对比新旧界面。可以从专用 Edge 采集两侧
 | `discovery.json` | 现场自动发现时 | 核查两侧的框架和滚动区域清单 |
 | `scene.auto.local.json` | 现场自动发现时 | 留存处理过的场景配置，仍含来源和页面路径，仅限受控环境 |
 | `before.html`、`after.html` | 仅 `complex-demo --preview` | 可离线打开的合成订单页面 |
-| `matching.json`、`matching.html` | 复杂演示自动配对后 | 核对正确、误配、漏配和待确认项 |
+| `matching.json`、`matching.html` | 复杂演示自动配对后 | 核对正确、误配、漏配、待确认项及各侧框架异常 |
 | `login.json` | 复杂演示检查模拟登录路径时 | 两侧合成步骤及是否通过 |
 | `precheck.json` | 手动选区确认后生成，重放时按原任务保留 | 核对选区几何、警告、重选次数和确认历史 |
 | `pairings.json` | 手动配对重算时生成，普通重放时按原任务保留 | 记录旧版到新版的一对一人工配对 |
@@ -272,7 +272,7 @@ UI Compare 用于在本机对比新旧界面。可以从专用 Edge 采集两侧
 - **授权与数据**　只使用获准的专用浏览器和测试数据。操作者须核实外部实例的配置与监听范围。离线输入须先脱敏，重放沿用原遮挡结果，修改遮挡规则须重新采集。本机方案明文保存，跨节点文字、自绘内容、图片和 Canvas 需要人工核查。见[遮挡说明](masks.md)。
 - **覆盖与判定**　每个区域最多 1,200 万像素，每区每轮最多 100 块。虚拟列表、父级裁剪、预算耗尽和拼接冲突会影响结果。视口与滚动区域可能重复包含同一处变化，区域合计不能直接当作整页去重数。漏采、遮挡或无共同可比像素均不能证明相同。见[滚动分块](tiles.md)。
 - **入口范围**　配置可由 Go 接口处理，桌面尚不能导入任意场景。11.6、11.7 的原版命令未接入，10.8 双 PDF 对比属于已暂停的新增需求。见[配置兼容](config.md)和[迁移进度](MIGRATION_PROGRESS.md)。
-- **合成演示与自检**　演示仅使用临时 Edge 和本机合成站点，导出的临时地址随任务结束失效。离线预览不启动 Edge，仅评分模式不截图。自检使用真实桌面窗口和模拟标签，不连接 Edge，不保留临时报告。
+- **合成演示与自检**　演示仅使用临时 Edge 和本机合成站点，导出的临时地址随任务结束失效。模拟登录只检查本机合成页面的原标签恢复，不验证业务登录。离线预览不启动 Edge，仅评分模式不截图，两者新建任务后失败或中断保留脱敏 `manifest.json`。自检使用真实桌面窗口和模拟标签，不连接 Edge，不保留临时报告。
 - **目标机验收**　已有记录覆盖 macOS 上的 Edge 合成页面和 Windows 交叉编译。仍需在 Windows 执行发行构建，并在目标机 WebView2 验证启动、原生选框、缩放、滚动条、点选、取消恢复、报告打开和退出。
 - **业务环境验收**　还需在获准环境验证企业浏览器策略、登录状态、多层跨站框架授权与失效、真实遮挡和重放一致性。本机合成订单已验证完整覆盖、冻结列交叉区和弹窗背景排除，结果仅适用于该样例。见[合成演示](fixtures.md)和[原版验收值](../examples/README.md)。
 

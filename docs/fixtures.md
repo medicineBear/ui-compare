@@ -35,9 +35,9 @@ UI_COMPARE_EDGE=1 go test -count=1 -run '^TestLocalDemo$' -v ./internal/edge
 
 简单表格视口为 840 × 620，左侧冻结列宽 40，固定表头高 100。完整画布尺寸为 2,440 × 1,900，预置变色区域为 `[140, 610, 40, 20]`。本测试检查视口与固定边界，像素差异需另行采集验证。
 
-登录用例等待演示地址与文档状态一致，再点击 `[data-demo-login]`。旧版从首页点击返回订单工作台，预期步骤为 `login → home → orders`。新版直接进入订单页，预期步骤为 `login → orders`。两侧点击 `[data-demo-open]` 后应出现 `dialog[aria-label="订单详情"][open]`。
+登录用例等待演示地址与文档状态一致，再点击 `[data-demo-login]`。旧版停在不含返回链接的合成首页。仅在确认该页地址、来源和加载状态后，程序才在同一临时标签重新访问本次站点的原始订单入口，预期步骤为 `login → home → orders`。新版直接进入订单页，不再导航，预期步骤为 `login → orders`。此测试仅覆盖合成站点的两种路径，不能验证 11.7 的通用登录恢复、真实账号、SSO 或跨标签选择。两侧点击 `[data-demo-open]` 后应出现 `dialog[aria-label="订单详情"][open]`。
 
-复杂订单配对完成后才读取 `data-oracle` 独立评分。主页面两张同名人工复核表保持歧义，旧版预留单和新版调拨单各自保留。评分只覆盖业务对象的对应关系。Windows 打包、WebView2 和目标机运行需单独验收。
+复杂订单配对完成后才读取 `data-oracle` 独立评分。主页面两张同名人工复核表保持歧义，旧版预留单和新版调拨单各自保留。命令行评分还检查限定范围内的实际框架数和最大深度，像素差异另由实采报告验收。Windows 打包、WebView2 和目标机运行需单独验收。
 
 ## 命令行实采和桌面自检
 
@@ -66,7 +66,15 @@ bin/UICompare desktop --self-test
 | `complex-demo` | 在评分通过后采集同一批区域。主页面正确 7 对，`manifest.json` 两侧各覆盖 10/10，单侧新增 1、移除 1、歧义 4。保留 `complete / review`，符合演示预期返回 0。支持 `--ignore-time off\|seconds\|time`，默认 `off`。 |
 | `complex-demo --login --dialog` | 查看 `login.json` 的两条返回路径。弹窗应匹配 2 对、无待确认，差异报告仅包含弹窗视口、详情正文和华东仓表格。可分别使用 `--login` 和 `--dialog`。 |
 
-复杂演示的完整采集还要检出华东仓变化，两侧固定边界均为 `[108,30,0,0]`，固定区覆盖率均为 1。用 `matching.json` 的 `correct` 中 `east` 对应的 `key` 查找表格。macOS 合成实测为 644 × 278，交叉区 3,240 像素，第 7 行变化 888 像素，字体环境不同会影响变化像素数。采集不完整、单侧计数异常、固定区不符或未检出华东仓变化返回 2。因此弹窗示例用阈值 255 得到完整的 `no_change` 报告时，演示验收仍应返回 2。中断实采返回 130，核对 `manifest.json` 与 `progress.json`。
+复杂演示实采要求华东仓表格尺寸为 644 × 278，两侧固定边界均为 `[108,30,0,0]`，固定区覆盖率均为 1，交叉区完整覆盖 3,240 像素。华东仓的差异框必须非空且全部落在第 7 行状态格内，按左闭右开范围为横向 322–430、纵向 216–247。用 `matching.json` 的 `correct` 中 `east` 对应的 `key` 查找表格。macOS 合成实测为 644 × 278，交叉区 3,240 像素，第 7 行变化 888 像素，字体环境不同会影响变化像素数。采集不完整、单侧计数异常、固定区不符、错行或未检出预期变化返回 2。因此弹窗示例用阈值 255 得到完整的 `no_change` 报告时，演示验收仍应返回 2。中断实采返回 130，核对 `manifest.json` 与 `progress.json`。
+
+### 复杂订单故障回归
+
+主页面和弹窗、仅评分和完整实采都在保存评分文件前检查两侧的实际框架。根文档深度为 0，计入总数。主页面有两条仓库路径，旧版应有 7 个框架、新版 9 个。弹窗只保留详情中的一条路径，旧版应有 4 个、新版 5 个。两种范围均要求旧版最大深度为 3、新版为 4。任一侧数量或深度不符时，在 `matching.json` 与 `matching.html` 标明异常侧和实测值，评分为 `passed=false`，返回 1，不写截图。
+
+仅评分和预览正常结束时没有差异报告和任务清单。新建任务后若失败或取消，保留已有文件并独占新建脱敏 `manifest.json`，记录 `failed / unknown` 或 `cancelled / unknown`。保存失败会提示检查目录。可在仅评分启动时按 Ctrl+C，检查退出码 130 和清单。命令不会删除父目录、既有任务或本轮已有证据。
+
+[故障测试](../cli_demo_faults_test.go)通过 Go 构建覆盖文件临时替换合成页面，不修改原文件。测试保持滚动候选数量不变，分别缩短新版路径、只改框架总数、只改最大深度，另把华东仓变化移到第 4 行。错行仍应保留真实 `complete / changed` 比较报告，同时演示返回 2。下方两条 Edge 回归命令均包含这些反例。
 
 ### 桌面自检范围
 
@@ -75,7 +83,7 @@ bin/UICompare desktop --self-test
 自检通过自动退出并返回 0。启动错误返回 1，界面校验失败、提前关窗或等待超时返回 2，临时报告失败返回 3。图形会话可运行以下独立回归。前两条命令分别使用无头和有窗口的 Edge。第三条命令还会临时构建一个故意报告界面失败的版本，断言进程返回 2。
 
 ```sh
-UI_COMPARE_EDGE=1 go test -count=1 -tags production -run '^TestLocalDemoCLI$' -v .
-UI_COMPARE_EDGE=1 UI_COMPARE_EDGE_VISIBLE=1 go test -count=1 -tags production -run '^TestLocalDemoCLI$' -v .
+UI_COMPARE_EDGE=1 go test -count=1 -tags production -run '^TestLocalDemo(CLI|Faults)$' -v .
+UI_COMPARE_EDGE=1 UI_COMPARE_EDGE_VISIBLE=1 go test -count=1 -tags production -run '^TestLocalDemo(CLI|Faults)$' -v .
 UI_COMPARE_DESKTOP=1 go test -count=1 -tags production -run '^TestLocalDesktopSelfTest$' -v .
 ```
