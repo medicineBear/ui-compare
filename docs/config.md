@@ -1,6 +1,21 @@
 # 场景配置与自动发现文件
 
-旧版通过 `discover --config FILE` 或 `capture FILE` 读取场景，旧桌面从已选页面组装配置。此分支的验收通过 Go 接口执行，未接入上述命令或新增桌面导入窗口。文件读取本身不会连接浏览器或打开网址。
+## 命令行发现
+
+在有控制台输入输出的终端运行。先用 `UICompare discover --demo` 验证本机 Edge。它只打开本次创建的合成页面，退出时删除临时浏览器配置。生成的本机演示地址随服务关闭失效。
+
+```sh
+UICompare discover --config scene.local.json --output output
+UICompare discover --config scene.local.json --cdp-port 9222
+```
+
+只使用已获准的脱敏测试数据。默认在当前工作目录的 `.profiles/before` 和 `.profiles/after` 保存独立登录状态。请保护这两个目录，勿提交或随报告分发。分别登录后回车，程序会在各自配置内查找目标，必要时在原标签重新打开入口。任务结束时关闭自启的实例。
+
+`--cdp-port` 仅连接获准且仅监听本机的专用 Edge。操作者须先确认实例，再按提示核对置前的同源候选，输入 `y` 绑定两个不同的目标页。外部实例不会被导航或关闭。两种方式均须核对登录状态和权限。额外框架来源必须在 `allow` 内并由操作者逐轮确认。若未获准，Go 版会停止，旧版可跳过子树并导出异常。页面存在可见密码框、未就绪或显示环境不一致时须先处理。需要弹窗时在两侧打开后回车重新检查。核对脱敏、只读操作及记录一致后输入 `YES`。输入 `q` 或按 Ctrl+C 取消。
+
+发现忽略已有区域，只输出统计、`discovery.json`、`scene.auto.local.json` 和进度，不采集截图，不检查业务状态或强制遮挡锚点。完整发现返回 0，有待确认项返回 2。支持 `--threshold 0..255`，仅校验范围。参数错误返回 2，任务失败返回 1，取消返回 130。已建任务的失败、取消会尝试写清单和本地报告。
+
+## Go 接口
 
 | 接口 | 用途 |
 | --- | --- |
@@ -36,7 +51,7 @@
 
 ## 验收
 
-在仓库根目录运行以下检查。
+在仓库根目录运行以下检查。前端构建完成后，可用 `UI_COMPARE_EDGE=1 go test -tags production -count=1 -run 'TestLocal(CLIDiscover|ConfiguredExternal)' . ./internal/edge` 在临时配置验证本机 Edge 发现、拒绝、取消、单侧待确认和外部实例断开。
 
 ```sh
 go test -count=1 -race -run '^Test(Config|SameTarget)' ./internal/capture
