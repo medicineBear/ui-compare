@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"embed"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -17,6 +18,11 @@ import (
 	"ui-compare/internal/edge"
 	"ui-compare/internal/fixtures"
 )
+
+// CLI 浏览器演示仍需固定的合成配置；与桌面场景列表隔离。
+//
+//go:embed examples/demo.json
+var demoConfig embed.FS
 
 const demoUsage = `
   browser-demo [--headless] [--auto]
@@ -52,7 +58,7 @@ func runBrowserDemo(ctx context.Context, args []string, out io.Writer) int {
 		return 1
 	}
 	if !orders {
-		data, err := samples.ReadFile("examples/demo.json")
+		data, err := demoConfig.ReadFile("examples/demo.json")
 		if err == nil {
 			d.Simple, err = capture.ParseConfig(data)
 		}

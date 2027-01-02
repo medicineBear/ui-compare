@@ -30,7 +30,7 @@ func TestEmbeddedAssets(t *testing.T) {
 	}{
 		{"GET", script[1], 200, "/api/scenarios"},
 		{"GET", style[1], 200, ".sides"},
-		{"GET", "/api/scenarios", 200, "edge-nested-frame"},
+		{"GET", "/api/scenarios", 200, "[]"},
 		{"GET", "/api/edge", 200, `"connected":false`},
 		{"POST", "/api/scenarios", 405, ""},
 		{"GET", "/examples/scene.json", 404, ""},

@@ -206,7 +206,7 @@ func (c *liveTasks) importScene(w http.ResponseWriter) bool {
 	c.mu.Lock()
 	c.picking = false
 	if err != nil || c.closing {
-		http.Error(w, "无法打开场景文件选择窗口", http.StatusConflict)
+		http.Error(w, "无法打开配置文件选择窗口", http.StatusConflict)
 		return false
 	}
 	if path == "" {
@@ -282,7 +282,7 @@ func (c *liveTasks) importedConfig(req *startCapture) (*capture.Config, error) {
 		return nil, nil
 	}
 	if c.importCfg == nil || req.ImportRevision != c.importRev {
-		return nil, errors.New("导入的场景已变更或已取消，请重新导入")
+		return nil, errors.New("导入的配置文件已变更或已取消，请重新导入")
 	}
 	return c.importCfg, nil
 }

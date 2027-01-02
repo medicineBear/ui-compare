@@ -30,7 +30,7 @@ type Config struct {
 }
 
 func (Config) MarshalJSON() ([]byte, error) {
-	return nil, errors.New("禁止直接导出含有隐私的场景配置")
+	return nil, errors.New("禁止直接导出含有隐私的配置文件")
 }
 
 func (c Config) DialogSelectors() [2]string {
@@ -73,8 +73,8 @@ func (r Rule) For(side string) Target {
 const maxConfigBytes = 4 << 20
 
 var (
-	errConfigFile     = errors.New("无法读取场景配置，请检查文件、权限和大小（最多 4 MiB）")
-	errConfigJSON     = errors.New("场景配置 JSON 无效，请检查字段名、重复项、空值和数据类型")
+	errConfigFile     = errors.New("无法读取配置文件，请检查文件、权限和大小（最多 4 MiB）")
+	errConfigJSON     = errors.New("配置文件 JSON 无效，请检查字段名、重复项、空值和数据类型")
 	errConfigSelector = errors.New("两侧都需要有效的 CSS 选择器，框架路径应是选择器数组")
 	errConfigKey      = errors.New("区域名为空、重复或与视口名称冲突")
 )

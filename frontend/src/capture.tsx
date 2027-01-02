@@ -217,11 +217,11 @@ export function CaptureWorkspace({ task, access, busy, checking, change, scope: 
       checking={checking} busy={busy} change={change}/> : <>
       <div className="capture-settings">
         {imported && !access && <>
-          <ImportedScene {...sceneImport!} showPick={false}/>
-          <p role="status" className="hint">请先完成连接、绑定、页面探测和来源授权，并确认两侧显示环境一致后再采集导入的场景。</p>
+          <ImportedScene {...sceneImport!} showPick={false} showParams={false}/>
+          <p role="status" className="hint">请先完成连接、绑定、页面探测和来源授权，并确认两侧显示环境一致后再采集导入的配置文件。</p>
         </>}
         {access && imported && <>
-          <ImportedScene {...sceneImport!} showPick={false}/>
+          <ImportedScene {...sceneImport!} showPick={false} showParams={false}/>
           <p className="hint">按导入配置执行采集范围、状态、区域、弹窗定位和遮挡；下方差异阈值与保存位置仍可调整。</p>
           <div className="option">
             <label htmlFor="capture-threshold">差异阈值</label>

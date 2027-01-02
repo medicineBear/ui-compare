@@ -88,7 +88,7 @@ func TestPickSpecForPDF(t *testing.T) {
 		{"images", "after", pickSpec{Title: "选择已脱敏的新版 PNG", FilterLabel: "PNG", FilterPattern: "*.png"}},
 		{"replay", "source", pickSpec{Title: "选择含 before 和 after 的原任务目录", Dir: true}},
 		{"images", "output", pickSpec{Title: "选择报告保存目录", Dir: true}},
-		{"images", "scene", pickSpec{Title: "选择场景配置文件", FilterLabel: "JSON", FilterPattern: "*.json"}},
+		{"images", "scene", pickSpec{Title: "选择配置文件", FilterLabel: "JSON", FilterPattern: "*.json"}},
 	} {
 		if got := pickSpecFor(tc.mode, tc.field); got != tc.want {
 			t.Errorf("pickSpecFor(%q, %q) = %+v, want %+v", tc.mode, tc.field, got, tc.want)

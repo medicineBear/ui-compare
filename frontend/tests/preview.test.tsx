@@ -1,8 +1,7 @@
 import { strict as assert } from 'node:assert'
-import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { App, Preview } from '../src/preview'
+import { App } from '../src/preview'
 import { Offline, Outcome } from '../src/offline'
 import { TabList, reconcile, type EdgeState } from '../src/edge'
 import './masks.test'
@@ -12,43 +11,40 @@ import './diagnosis.test'
 import './scene.test'
 import './offline.test'
 
-const samples = ['auto', 'demo', 'scene'].map(name =>
-  JSON.parse(readFileSync('../examples/' + name + '.json', 'utf8'))
-)
-
-test('默认显示订单表格，并列出全部三个场景', () => {
-  const page = renderToStaticMarkup(<App list={samples}/>)
-  for (const item of samples) assert.ok(page.includes(item.scenario))
-  assert.match(page, /\.table-body/)
-  assert.match(page, /role=grid/)
+test('默认显示配置文件区与参数说明，不提供内置演示场景', () => {
+  const page = renderToStaticMarkup(<App list={[]}/>)
+  for (const text of ['配置文件', '导入配置文件', '参数说明：配置文件字段与作用', '预设预览', '脱敏摘要',
+    '必填', '可选', '不暴露私密选择器', '遮挡原文']) {
+    assert.ok(page.includes(text), text)
+  }
+  for (const legacy of ['内置场景', 'orders-auto', 'edge-nested-frame', 'orders-001', '订单表格',
+    '切换 JSON', '完整样例字段']) {
+    assert.equal(page.includes(legacy), false, legacy)
+  }
+  assert.doesNotMatch(page, /<script|href=/)
+  // 旧入口传入非空列表时也不再渲染任何内置场景按钮。
+  const legacy = renderToStaticMarkup(<App list={[{ scenario: 'orders-001' }]}/>)
+  for (const text of ['orders-001', '订单表格', '内置场景']) {
+    assert.equal(legacy.includes(text), false, text)
+  }
 })
 
-for (const data of samples) {
-  test(data.scenario + ' 的规则与 JSON 视图', () => {
-    const page = renderToStaticMarkup(<Preview data={data} json={false}/>)
-    assert.ok(page.includes(data.before))
-    assert.ok(page.includes(data.after))
-    assert.doesNotMatch(page, /href=|<iframe|<script/)
-    if (data.scenario === 'orders-auto') {
-      assert.match(page, /自动识别/)
-      assert.doesNotMatch(page, /框架路径/)
-    } else if (data.scenario === 'edge-nested-frame') {
-      assert.equal(page.match(/iframe\[title=inner\]/g)?.length, 2)
-      assert.equal(page.match(/\.grid/g)?.length, 2)
-    } else {
-      assert.match(page, /iframe\[title=明细\]/)
-      assert.match(page, /order-key/)
-      assert.match(page, /600 秒/)
-    }
-    const raw = renderToStaticMarkup(<Preview data={data} json={true}/>)
-    assert.match(raw, /<pre>/)
-    assert.ok(raw.includes(data.scenario))
-    assert.doesNotMatch(raw, /<section>/)
-  })
-}
+test('配置文件区无导入时也展示全部字段与示例值', () => {
+  const page = renderToStaticMarkup(<App/>)
+  for (const field of ['scenario', 'before', 'after', 'scope', 'allow', 'state', 'masks', 'valueMasks',
+    'regions', 'dialogSelector', 'requiresDialogSelector', 'requiresValueMasks', 'pending', 'maxTiles',
+    'timeout', 'defaultMasks', 'ignoreTime', 'dates']) {
+    assert.ok(page.includes(field), field)
+  }
+  for (const keyword of ['auto', 'page', 'dialog', 'insets', 'before/after', '文字', '编号', '表格列',
+    'class:', 'tag:', '时间', '日期', '示例值']) {
+    assert.ok(page.includes(keyword), keyword)
+  }
+  assert.match(page, /尚未导入配置文件/)
+})
 
 test('离线对比保留场景入口，未选图片时不能直接开始', () => {
-  assert.match(renderToStaticMarkup(<App list={samples}/>), /离线对比/)
+  assert.match(renderToStaticMarkup(<App/>), /离线对比/)
   const page = renderToStaticMarkup(<Offline/>)
   assert.match(page, /图片对比/)
   assert.match(page, /模拟验证/)
@@ -76,7 +72,7 @@ const samePages: EdgeState = {
 }
 
 test('同名同址标签按编号展示，绑定前可置前并区分方向', () => {
-  assert.match(renderToStaticMarkup(<App list={samples}/>), /Edge 标签页/)
+  assert.match(renderToStaticMarkup(<App/>), /Edge 标签页/)
   const page = renderToStaticMarkup(<TabList state={samePages} pair={{ before: 'a', after: '' }}
     select={() => {}} busy={false} run={() => {}}/>)
   assert.equal(page.match(/同名订单/g)?.length, 2)

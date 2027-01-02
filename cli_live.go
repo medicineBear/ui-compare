@@ -153,7 +153,7 @@ func (f liveFlags) open(ctx context.Context, ask edge.Question) (*liveBrowser, e
 		return nil, errors.New("端口无效")
 	}
 	if f.demo {
-		data, err := samples.ReadFile("examples/demo.json")
+		data, err := demoConfig.ReadFile("examples/demo.json")
 		if err != nil {
 			return nil, errors.New("无法读取内置演示场景")
 		}

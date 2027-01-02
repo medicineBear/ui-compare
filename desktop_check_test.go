@@ -47,6 +47,13 @@ func TestCheckAssets(t *testing.T) {
 			t.Fatal("incorrect synthetic state")
 		}
 	}
+	scenarios := request("GET", "/api/scenarios", "")
+	if scenarios.Code != 200 || scenarios.Body.String() != "[]\n" {
+		t.Fatalf("self-test scenario list must be empty: %d %s", scenarios.Code, scenarios.Body.String())
+	}
+	if unknown := request("GET", "/api/unknown", ""); unknown.Code != 404 {
+		t.Fatalf("unexpected API path %d", unknown.Code)
+	}
 	for _, path := range []string{"/api/masks/list", "/api/edge/connect", "/api/edge/launch", "/api/capture/run"} {
 		if request("POST", path, "{}").Code < 400 {
 			t.Fatalf("unexpected action %s", path)

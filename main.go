@@ -48,7 +48,7 @@ func (d *desktop) shutdown() {
 func (d *desktop) assets() http.Handler {
 	// Wails 在 WebView 内分发资源，不启动外部 HTTP 服务。
 	mux := http.NewServeMux()
-	mux.Handle("GET /api/scenarios", scenarioHandler(samples))
+	mux.Handle("GET /api/scenarios", scenarioHandler())
 	d.offline.routes(mux)
 	d.pairing.routes(mux)
 	d.live.routes(mux)

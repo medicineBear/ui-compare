@@ -128,8 +128,8 @@ func TestDesktopSceneImportRequests(t *testing.T) {
 		{"duplicate", sceneFile(t, `{"scenario":"a","scenario":"b","before":"https://a/","after":"https://b/"}`), "重复项", false},
 		{"selector", sceneFile(t, `{"scenario":"a","before":"https://a/","after":"https://b/","masks":[{"selector":" "}]}`), "锚点", false},
 		{"region", sceneFile(t, `{"scenario":"a","before":"https://a/","after":"https://b/","regions":[{"key":"","selector":"main"}]}`), "区域名", false},
-		{"missing", filepath.Join(t.TempDir(), "missing.json"), "无法读取场景配置", false},
-		{"directory", t.TempDir(), "无法读取场景配置", false},
+		{"missing", filepath.Join(t.TempDir(), "missing.json"), "无法读取配置文件", false},
+		{"directory", t.TempDir(), "无法读取配置文件", false},
 		{"picker", "", "选择窗口", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -167,7 +167,7 @@ func TestDesktopSceneImportRequests(t *testing.T) {
 	}
 	d.live.pick = func(string) (string, error) { return large, nil }
 	w = captureRequest(t, h, "/import", "{}", http.StatusBadRequest)
-	if !strings.Contains(w.Body.String(), "无法读取场景配置") {
+	if !strings.Contains(w.Body.String(), "无法读取配置文件") {
 		t.Fatal("oversized file accepted")
 	}
 

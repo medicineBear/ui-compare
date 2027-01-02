@@ -89,7 +89,7 @@ func pickSpecFor(mode, field string) pickSpec {
 		}
 		return pickSpec{Title: pickTitles[field], FilterLabel: "PNG", FilterPattern: "*.png"}
 	case "scene":
-		return pickSpec{Title: "选择场景配置文件", FilterLabel: "JSON", FilterPattern: "*.json"}
+		return pickSpec{Title: "选择配置文件", FilterLabel: "JSON", FilterPattern: "*.json"}
 	}
 	return pickSpec{}
 }

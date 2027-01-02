@@ -12,8 +12,9 @@
   const button = text => [...document.querySelectorAll('button:enabled')]
     .find(b => b.textContent.trim() === text)
   const radio = (id, side) => document.querySelector('input[aria-label="将标签 ' + id + ' 选为' + side + '"]')
-  await waitFor(() => document.querySelector('nav [aria-current="page"] code')?.textContent === 'orders-001'
-    && document.querySelector('main .sides'))
+  await waitFor(() => document.querySelector('nav [aria-current="page"]')?.textContent.includes('配置文件')
+    && document.querySelector('main .param-guide')
+    && button('导入配置文件'))
   button('Edge 标签页').click()
   await waitFor(() => radio(3, '新版'))
   if (button('绑定标签页')) throw Error()

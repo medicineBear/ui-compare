@@ -20,7 +20,7 @@ func TestDevProxyKeepsScenarioAPI(t *testing.T) {
 
 	api := httptest.NewRecorder()
 	handler.ServeHTTP(api, httptest.NewRequest(http.MethodGet, "/api/scenarios", nil))
-	if api.Code != 200 || !strings.Contains(api.Body.String(), "edge-nested-frame") {
+	if api.Code != 200 || api.Body.String() != "[]\n" {
 		t.Fatalf("GET /api/scenarios: status=%d body=%s", api.Code, api.Body.String())
 	}
 	if strings.Contains(api.Body.String(), "vite-dev:") {

@@ -217,3 +217,24 @@ input, progress { accent-color: var(--blue) }
   .probe-result .sides { grid-template-columns: minmax(0, 1fr) }
   .page-tree + .page-tree { border-left: 0; border-top: 1px solid var(--line) }
 }
+
+main.config header { gap: 12px }
+.badge { background: #eef4ff; color: #1747b0; border-radius: 999px; padding: 3px 10px; font-size: 12px; white-space: nowrap }
+main.config > .hint { margin: 16px auto 20px; max-width: 1000px }
+.param-guide { margin-top: 26px }
+.param-guide .section-title { margin: 0 0 12px }
+.param-list { margin-top: 16px }
+.param-list > div { grid-template-columns: 190px minmax(0, 1fr); align-items: start; gap: 12px; padding: 11px 0 }
+.param-list dt { align-items: flex-start; flex-direction: column; gap: 5px; min-width: 0 }
+.param-list dt code { font-size: 12px; background: #f0f3f7; border-radius: 4px; padding: 1px 5px; color: #17263d }
+.param-list dt span { border-radius: 4px; padding: 1px 6px; font-size: 11px }
+.param-list .required { background: #fdecec; color: #9c2b2b }
+.param-list .optional { background: #e9f8f5; color: #136c5f }
+.param-list dd { display: block; min-width: 0 }
+.param-list dd p { color: #3f5065; line-height: 1.75 }
+.param-example { display: block; margin-top: 6px; background: #f5f7fa; border-radius: 5px; padding: 5px 8px; color: #43546a; font-size: 12px }
+.scene-import > .hint { padding: 0 4px }
+@media (max-width: 880px) {
+  .param-list > div { grid-template-columns: minmax(0, 1fr) }
+  .param-list dt { flex-direction: row; align-items: center }
+}
