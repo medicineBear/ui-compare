@@ -153,16 +153,19 @@ export function MaskEditor({ value, onChange, close }: SettingsProps & { close: 
           <span className={draft.ignoreTime === 'time' ? 'covered' : ''}>09:15:<span className={draft.ignoreTime === 'seconds' ? 'covered' : ''}>03</span></span>
         </span>
       </div>
-      <label htmlFor="mask-rules"><strong>文字规则</strong>　每行一条，保留字段名和前缀</label>
+      <label htmlFor="mask-rules"><strong>遮挡规则</strong>　每行一条，支持文字、class 和标签</label>
       <textarea id="mask-rules" value={text} rows={4} autoComplete="off" autoCapitalize="off" autoCorrect="off"
-        spellCheck={false} placeholder="流水号{编号}" onChange={e => { setText(e.target.value); setDirty(true); setNotice('') }}/>
+        spellCheck={false} placeholder={'流水号{编号}\nclass:order-row\ntag:iframe'}
+        onChange={e => { setText(e.target.value); setDirty(true); setNotice('') }}/>
       <details className="mask-help">
         <summary>查看规则示例和适用范围</summary>
         <div><code>{'流水号{编号}'}</code>遮挡流水号后的 AB-123 等含数字的编号</div>
         <div><code>{'SO-{数字}'}</code>遮挡 SO- 后连续的数字</div>
         <div><code>{'业务日{日期}'}</code>遮挡该字段的年、月、日</div>
         <div><code>{'{列}订单号'}</code>遮挡简单表格中该列的数据文字，保留表头</div>
-        <p>也可填写固定文字，区分大小写。图片、画布、跨节点文字和合并表格可能无法识别，请核对报告中的灰色区域。</p>
+        <div><code>{'class:order-row'}</code>遮挡所有 class 含该名称的元素矩形，遍历开放 Shadow DOM</div>
+        <div><code>{'tag:iframe'}</code>遮挡指定标签的元素矩形，如 input、select、button、textarea、iframe</div>
+        <p>也可填写固定文字，区分大小写。class 与 tag 名称仅用字母、数字、连字符和下划线，不做 CSS 选择器、伪类、后代组合或脚本求值；class 名区分大小写，标签名不区分大小写。规则未命中不会中止采集，请核对报告中的命中编号和灰色区域。图片、画布、跨节点文字和合并表格可能无法识别。</p>
       </details>
       <div className="mask-save">
         <label htmlFor="mask-names"><strong>本机方案</strong></label>

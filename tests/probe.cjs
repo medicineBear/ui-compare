@@ -113,6 +113,11 @@ assert.deepEqual(matched(),['2026-12-30','2026年1月2日','2026/01/03','2026.1.
 cell.colSpan=2;
 timeProbe({...options,dates:false,rules:['同步{日期}','{列}订单号']});
 assert.deepEqual(matched(),['2026-12-30']);
+// class:/tag: 规则按元素处理，文本匹配跳过但它们仍占据原编号。
+extra=[{data:'class:order-row 业务日2026-12-30 tag:button',parentElement:{closest:()=>null}}];
+const elementOptions={name:'element',mode:'off',dates:false,rules:['class:order-row','业务日{日期}','tag:button']};
+assert.deepEqual(Array.from(timeProbe(elementOptions).hits),[2]);
+assert.deepEqual(Array.from(registry.get('element'),r=>r.text),['2026-12-30']);
 console.log('Custom mask checks passed');
 
 // 诊断和手动点选共用同一节点身份，不能把相同位置的新节点当作原弹窗。

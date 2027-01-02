@@ -35,6 +35,30 @@ func maskError(reason string) error {
 	return fmt.Errorf("%w（%s）", ErrMask, reason)
 }
 
+// Element rules match literal class or tag names only. They never accept CSS
+// combinators, pseudo classes, attribute selectors or script expressions.
+func elementRuleName(text string) (bool, string) {
+	if name, ok := strings.CutPrefix(text, "class:"); ok {
+		return true, name
+	}
+	if name, ok := strings.CutPrefix(text, "tag:"); ok {
+		return true, name
+	}
+	return false, ""
+}
+
+func validElementRuleName(name string) bool {
+	if name == "" {
+		return false
+	}
+	for _, r := range name {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_') {
+			return false
+		}
+	}
+	return true
+}
+
 // Normalize keeps the original v1 numbering after trimming and deduplicating.
 // Placeholders do not permit regular expressions or JavaScript.
 func (o MaskOptions) Normalize() (MaskOptions, error) {
@@ -53,7 +77,11 @@ func (o MaskOptions) Normalize() (MaskOptions, error) {
 		if text == "" || !utf8.ValidString(text) || strings.IndexFunc(text, unicode.IsControl) >= 0 {
 			return MaskOptions{}, maskError(fmt.Sprintf("第 %d 条规则应为单行可显示文字", i+1))
 		}
-		if strings.ContainsAny(text, "{}") {
+		if element, name := elementRuleName(text); element {
+			if !validElementRuleName(name) {
+				return MaskOptions{}, maskError(fmt.Sprintf("第 %d 条 class/tag 规则只支持字母、数字、连字符和下划线", i+1))
+			}
+		} else if strings.ContainsAny(text, "{}") {
 			valid := false
 			for _, token := range []string{"{数字}", "{编号}", "{日期}", "{列}"} {
 				if token == "{列}" && strings.HasPrefix(text, token) || token != "{列}" && strings.HasSuffix(text, token) {

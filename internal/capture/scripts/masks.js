@@ -4,6 +4,12 @@
   const width = innerWidth, height = innerHeight, rects = [];
   const scopes = [document];
   const limit = Symbol(), password = Symbol();
+  const elementRules = [];
+  for (let i = 0; i < valueMasks.rules.length; i++) {
+    const match = /^(class|tag):([A-Za-z0-9_-]+)$/.exec(valueMasks.rules[i]);
+    if (match) elementRules.push({id: i + 1, kind: match[1], name: match[2]});
+  }
+  const hits = new Set();
   function collect(target) {
     for (const b of target.getClientRects()) {
       if (![b.left, b.top, b.right, b.bottom].every(Number.isFinite)) throw Error();
@@ -44,7 +50,17 @@
       for (const e of root.querySelectorAll('*')) {
         if (e.shadowRoot) scopes.push(e.shadowRoot);
         if (sensitive(e)) throw password;
-        if (e.matches('input,textarea,select,[contenteditable],[data-private]')) protect(e);
+        let matched = false;
+        for (const rule of elementRules) {
+          const hit = rule.kind === 'class'
+            ? e.classList?.contains(rule.name) === true
+            : (e.localName || '').toLowerCase() === rule.name.toLowerCase();
+          if (hit) {
+            hits.add(rule.id);
+            matched = true;
+          }
+        }
+        if (matched || e.matches('input,textarea,select,[contenteditable],[data-private]')) protect(e);
       }
     }
     for (const selector of required) {
@@ -53,13 +69,12 @@
       if (!target) return {ok:false, reason:'anchor'};
       protect(target);
     }
-    let hits = [];
     if (ignoreTime !== 'off' || valueMasks.dates || valueMasks.rules.length) {
       const result = textRanges({mode:ignoreTime, ...valueMasks}, collect);
       if (!result) return {ok:false};
-      hits = result.hits.sort((a, b) => a - b);
+      for (const id of result.hits) hits.add(id);
     }
-    return {ok:true, width, height, rects, hits};
+    return {ok:true, width, height, rects, hits: Array.from(hits).sort((a, b) => a - b)};
   } catch (reason) {
     return {ok:false, reason:reason === limit ? 'limit' : reason === password ? 'password' : 'unavailable'};
   }

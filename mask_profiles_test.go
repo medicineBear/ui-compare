@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -10,6 +12,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"ui-compare/internal/capture"
 )
 
 const testProfile = `{"ignoreTime":"seconds","valueMasks":{"dates":true,"rules":[" synthetic-{数字} ","synthetic-{数字}"]}}`
@@ -62,6 +66,99 @@ func TestMaskProfiles(t *testing.T) {
 		if err != nil || info.Mode().Perm()&0077 != 0 {
 			t.Fatal("unrestricted profile permissions")
 		}
+	}
+}
+
+func TestMaskProfilesElementRulesCompatibility(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, maskFile)
+	legacy := `{"Legacy":{"ignoreTime":"off","valueMasks":{"dates":false,"rules":["legacy-{数字}"]}}}`
+	if err := os.WriteFile(path, []byte(legacy), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s := &maskStore{path: dir}
+	list, err := s.handle("list", maskRequest{})
+	if err != nil || !slices.Equal(list.Names, []string{"Legacy"}) {
+		t.Fatalf("legacy profile not listed: %v", err)
+	}
+	loaded, err := s.handle("load", maskRequest{Revision: list.Revision, Name: "Legacy"})
+	if err != nil || loaded.Profile == nil || !slices.Equal(loaded.Profile.ValueMasks.Rules, []string{"legacy-{数字}"}) {
+		t.Fatal("legacy profile did not load")
+	}
+	element := `{"ignoreTime":"seconds","valueMasks":{"dates":false,"rules":[" class:order-row ","tag:iframe","class:order-row","class:row_2-3"]}}`
+	checked, err := s.handle("check", maskRequest{Profile: json.RawMessage(element)})
+	if err != nil || checked.Profile == nil ||
+		!slices.Equal(checked.Profile.ValueMasks.Rules, []string{"class:order-row", "tag:iframe", "class:row_2-3"}) {
+		t.Fatal("temporary element rules did not normalize")
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != legacy {
+		t.Fatal("temporary rules changed the profile file")
+	}
+	saved, err := s.handle("save", maskRequest{Revision: list.Revision, Name: "Element", Profile: json.RawMessage(element)})
+	if err != nil || !slices.Equal(saved.Names, []string{"Element", "Legacy"}) {
+		t.Fatalf("element profile not saved: %v", err)
+	}
+	restarted := &maskStore{path: dir}
+	after, err := restarted.handle("list", maskRequest{})
+	if err != nil || !slices.Equal(after.Names, []string{"Element", "Legacy"}) {
+		t.Fatal("restart did not preserve saved element profile")
+	}
+	got, err := restarted.handle("load", maskRequest{Revision: after.Revision, Name: "Element"})
+	if err != nil || got.Profile == nil ||
+		!slices.Equal(got.Profile.ValueMasks.Rules, []string{"class:order-row", "tag:iframe", "class:row_2-3"}) {
+		t.Fatal("saved element profile changed after restart")
+	}
+	old, err := restarted.handle("load", maskRequest{Revision: after.Revision, Name: "Legacy"})
+	if err != nil || old.Profile == nil || !slices.Equal(old.Profile.ValueMasks.Rules, []string{"legacy-{数字}"}) {
+		t.Fatal("legacy profile changed after saving element profile")
+	}
+	for _, invalid := range []string{
+		`{"ignoreTime":"off","valueMasks":{"dates":false,"rules":["class:row:hover"]}}`,
+		`{"ignoreTime":"off","valueMasks":{"dates":false,"rules":["tag:input[type=text]"]}}`,
+		`{"ignoreTime":"off","valueMasks":{"dates":false,"rules":["class:$(alert(1))"]}}`,
+	} {
+		if _, err := restarted.handle("check", maskRequest{Profile: json.RawMessage(invalid)}); !errors.Is(err, capture.ErrMask) {
+			t.Fatalf("accepted invalid element profile %q", invalid)
+		}
+	}
+	badDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(badDir, maskFile), []byte(
+		`{"A":{"ignoreTime":"off","valueMasks":{"dates":false,"rules":["class:row:hover"]}}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (&maskStore{path: badDir}).handle("list", maskRequest{}); err != errMaskRead {
+		t.Fatal("accepted corrupt file with invalid element rule")
+	}
+}
+
+func TestMaskProfileFileLimits(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, maskFile), []byte(strings.Repeat(" ", maskFileLimit+1)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (&maskStore{path: dir}).handle("list", maskRequest{}); err != errMaskRead {
+		t.Fatal("oversized profile file accepted")
+	}
+	writeDir := t.TempDir()
+	root, err := os.OpenRoot(writeDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	rules := make([]string, 256)
+	for i := range rules {
+		rules[i] = fmt.Sprintf("tag:t%03d%s", i, strings.Repeat("a", 120))
+	}
+	items := maskProfiles{}
+	for i := range 80 {
+		items[fmt.Sprintf("Profile %03d", i)] = capture.MaskOptions{
+			IgnoreTime: "off", ValueMasks: capture.ValueMasks{Rules: rules}}
+	}
+	if _, err := writeMaskProfiles(root, items, [32]byte{}); err != errMaskWrite {
+		t.Fatal("oversized profile set accepted")
+	}
+	if _, err := os.Stat(filepath.Join(writeDir, maskFile)); !os.IsNotExist(err) {
+		t.Fatal("oversized profile set was written")
 	}
 }
 

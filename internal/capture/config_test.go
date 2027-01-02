@@ -71,6 +71,10 @@ func TestConfigOverrides(t *testing.T) {
 		cfg.DialogSelectors() != [2]string{".shared", ".shared"} {
 		t.Fatal("explicit viewport or common selector")
 	}
+	if cfg, err := ParseConfig(sceneJSON(`,"valueMasks":{"rules":["class:order-row","tag:iframe"]}`)); err != nil ||
+		!slices.Equal(cfg.ValueMasks.Rules, []string{"class:order-row", "tag:iframe"}) {
+		t.Fatal("element mask rules rejected by config")
+	}
 }
 
 const discoveryConfig = `,
@@ -125,6 +129,8 @@ func TestConfigRejectsInvalidValues(t *testing.T) {
 		`,"valueMasks":{"dates":true},"requiresValueMasks":true`,
 		`,"valueMasks":{"dates":"yes"}`, `,"valueMasks":{"rules":["PRIVATE{错误}"]}`, `,"valueMasks":{"rule":[]}`,
 		`,"valueMasks":{"rules":["PRIVATE\ud800"]}`,
+		`,"valueMasks":{"rules":["class:PRIVATE:hover"]}`, `,"valueMasks":{"rules":["tag:input[type=text]"]}`,
+		`,"valueMasks":{"rules":["class:$(alert(1))"]}`, `,"valueMasks":{"rules":["tag:button > span"]}`,
 		`,"ignoreTime":"custom"`, `,"masks":[{"selector":"#a","after":{"selector":""}}]`,
 		`,"masks":null`, `,"Masks":[],"masks":[]`, `,"regions":null`, `,"state":{"before":{"selector":"h3"}}`,
 		`,"maxTiles":0`, `,"timeout":-1`, `,"timeout":2.5`,

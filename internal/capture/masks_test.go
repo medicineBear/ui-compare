@@ -3,6 +3,7 @@ package capture
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"math"
@@ -48,6 +49,63 @@ func TestMaskNormalization(t *testing.T) {
 	}
 }
 
+func TestMaskElementRules(t *testing.T) {
+	o := MaskOptions{ValueMasks: ValueMasks{Dates: true, Rules: []string{
+		" class:order-row ", "tag:iframe", "class:order-row", "tag:INPUT", "class:row_2-3", "tag:button",
+	}}}
+	n, err := o.Normalize()
+	if err != nil || !slices.Equal(n.ValueMasks.Rules, []string{"class:order-row", "tag:iframe", "tag:INPUT", "class:row_2-3", "tag:button"}) {
+		t.Fatal("incorrect normalized element rules")
+	}
+	// Each rule slot keeps its number, including class/tag rules when mixed
+	// with text rules and dates.
+	stats := n.Stats([]int{0, 1, 3, 5, 7, 99, -1})
+	if stats == nil || !stats.Dates || stats.Count != 5 || !slices.Equal(stats.Hits, []int{0, 1, 3, 5}) {
+		t.Fatal("wrong element rule statistics")
+	}
+	data, _ := json.Marshal(stats)
+	if strings.Contains(string(data), "class:") || strings.Contains(string(data), "tag:") ||
+		strings.Contains(string(data), "order-row") || strings.Contains(string(data), "iframe") {
+		t.Fatal("element rule text entered statistics")
+	}
+	for _, rule := range []string{
+		"class:", "tag:", "class:.host", "class:row:hover", "class:row > span", "class:row[data-x]",
+		"tag:input[type=text]", "tag:input:hover", "tag:button > span", "tag:input,textarea",
+		"class:$(alert(1))", "class:row;background:url(x)", "tag:<script>", "class:row name",
+		"class:订单", "class:row%20", `tag:input"`, "class:row{数字}",
+	} {
+		if _, err := (MaskOptions{ValueMasks: ValueMasks{Rules: []string{rule}}}).Normalize(); !errors.Is(err, ErrMask) ||
+			strings.Contains(err.Error(), "alert") || strings.Contains(err.Error(), "background") {
+			t.Fatalf("accepted or leaked invalid element rule %q", rule)
+		}
+	}
+	rules := make([]string, 256)
+	for i := range rules {
+		rules[i] = fmt.Sprintf("tag:t%03d%s", i, strings.Repeat("a", 120))
+	}
+	if _, err := (MaskOptions{ValueMasks: ValueMasks{Rules: rules}}).Normalize(); err != nil {
+		t.Fatalf("rejected 256 rules at 32 KiB boundary: %v", err)
+	}
+	if _, err := (MaskOptions{ValueMasks: ValueMasks{Rules: append(slices.Clone(rules), "tag:extra")}}).Normalize(); !errors.Is(err, ErrMask) {
+		t.Fatal("accepted rules over the limit")
+	}
+	short := make([]string, 257)
+	for i := range short {
+		short[i] = fmt.Sprintf("class:r%d", i)
+	}
+	if _, err := (MaskOptions{ValueMasks: ValueMasks{Rules: short}}).Normalize(); !errors.Is(err, ErrMask) {
+		t.Fatal("accepted more than 256 rules")
+	}
+	// Duplicate class/tag rules are removed before counting and keep the
+	// first occurrence's number.
+	dedup := MaskOptions{ValueMasks: ValueMasks{Rules: []string{"class:row", "tag:iframe", "class:row"}}}
+	clean, err := dedup.Normalize()
+	if err != nil || !slices.Equal(clean.ValueMasks.Rules, []string{"class:row", "tag:iframe"}) ||
+		!slices.Equal(clean.Stats([]int{1, 2}).Hits, []int{1, 2}) {
+		t.Fatal("incorrect deduplication of element rules")
+	}
+}
+
 func TestMaskExpression(t *testing.T) {
 	o := MaskOptions{IgnoreTime: "seconds", ValueMasks: ValueMasks{Rules: []string{`";</script>[a].*`}}}
 	code, err := o.Expression([]string{`[title="synthetic"]`})
@@ -57,6 +115,12 @@ func TestMaskExpression(t *testing.T) {
 	if _, err := o.Expression([]string{"  "}); !errors.Is(err, ErrMask) {
 		t.Fatal("empty required selector accepted")
 	}
+	o = MaskOptions{ValueMasks: ValueMasks{Rules: []string{"class:order-row", "tag:iframe"}}}
+	code, err = o.Expression(nil)
+	if err != nil || !strings.Contains(code, `"class:order-row"`) || !strings.Contains(code, `"tag:iframe"`) ||
+		!strings.Contains(code, `"required":[]`) {
+		t.Fatal("element rules were not encoded as data")
+	}
 }
 
 func TestMaskReplacementAndClipping(t *testing.T) {
@@ -64,7 +128,7 @@ func TestMaskReplacementAndClipping(t *testing.T) {
 	for i := range im.Pix {
 		im.Pix[i] = 83
 	}
-	result := MaskResult{OK: true, Width: 10, Height: 10, Hits: []int{}, Rects: [][4]float64{{1.2, 2.5, 5.1, 5.9}}}
+	result := MaskResult{OK: true, Width: 10, Height: 10, Hits: []int{0, 2, 3}, Rects: [][4]float64{{1.2, 2.5, 5.1, 5.9}}}
 	if err := result.Apply(im, image.Pt(3, 1), image.Rect(5, 0, 9, 10)); err != nil {
 		t.Fatal(err)
 	}

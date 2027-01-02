@@ -75,6 +75,8 @@ func maskObject(data []byte) (map[string]json.RawMessage, error) {
 	return out, nil
 }
 
+// class:/tag: element rules stay in the existing valueMasks.rules string list,
+// so the profile schema and older saved files remain unchanged.
 func maskProfile(raw []byte) (capture.MaskOptions, error) {
 	var options capture.MaskOptions
 	fields, err := maskObject(raw)

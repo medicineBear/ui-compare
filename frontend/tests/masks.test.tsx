@@ -27,3 +27,16 @@ test('自定义遮挡编辑区区分应用和保存，提供时间示例、方�
   assert.doesNotMatch(page, /<tag>/)
   assert.match(page, /autoComplete="off"/)
 })
+
+test('遮挡规则编辑区支持 class 和标签规则并给出边界提示', () => {
+  const rules = ['class:order-row', 'tag:iframe', '流水号{编号}']
+  const page = renderToStaticMarkup(
+    <MaskEditor value={{ ignoreTime: 'off', valueMasks: { dates: false, rules } }} close={() => {}} onChange={() => {}}/>
+  )
+  for (const text of ['遮挡规则', 'class:order-row', 'tag:iframe', '开放 Shadow DOM', '伪类', '命中编号']) {
+    assert.ok(page.includes(text), text)
+  }
+  assert.match(page, /class:order-row\ntag:iframe/)
+  assert.match(page, /流水号\{编号\}/)
+  assert.doesNotMatch(page, /<tag>/)
+})

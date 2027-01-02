@@ -451,17 +451,19 @@ func TestComponents(t *testing.T) {
 
 func TestMaskMetadata(t *testing.T) {
 	src := fixture(t, func(dir string, s *snapshot, e *region) {
-		s.ValueMasks = &MaskStats{Dates: true, Count: 2, Hits: []int{0, 2}}
+		// Rule slots 1-3 may mix text, class and tag rules; only IDs are kept.
+		s.ValueMasks = &MaskStats{Dates: true, Count: 3, Hits: []int{0, 2, 3}}
 		s.Skipped = []SkippedFrame{{Index: 3, Reason: "已确认空白"}}
 		must(t, savePNG(filepath.Join(dir, "tile.png"), solid(4, 3, white)))
 	})
 	r := run(t, Options{Mode: "replay", Source: src})
 	html := read(t, filepath.Join(r.Dir, "report.html"))
-	if !strings.Contains(html, "命中编号 [0 2]") || !strings.Contains(html, "已确认空白") || r.EvidenceBytes == 0 {
+	if !strings.Contains(html, "共 3 条规则") || !strings.Contains(html, "命中编号 [0 2 3]") ||
+		!strings.Contains(html, "已确认空白") || r.EvidenceBytes == 0 {
 		t.Fatal("missing capture metadata")
 	}
 	file := filepath.Join(src, "before", "snapshot.json")
-	must(t, os.WriteFile(file, []byte(strings.Replace(read(t, file), `"ruleCount": 2`, `"rules": ["test-value"]`, 1)), 0600))
+	must(t, os.WriteFile(file, []byte(strings.Replace(read(t, file), `"ruleCount": 3`, `"rules": ["test-value"]`, 1)), 0600))
 	rejected, err := Run(t.Context(), Options{Mode: "replay", Source: src, Output: t.TempDir()}, nil)
 	if err == nil || strings.Contains(read(t, filepath.Join(rejected.Dir, "manifest.json")), "test-value") {
 		t.Fatal("raw mask text accepted or exposed")

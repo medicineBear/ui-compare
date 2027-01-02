@@ -19,13 +19,15 @@
     else marks.add(range);
     if (id !== undefined) hits.add(id);
   }
+  // class:/tag: 规则由 masks.js 按元素匹配，这里保留原编号并跳过。
   const selectors = rules.map((rule,i) => {
+    if (rule.startsWith('class:') || rule.startsWith('tag:')) return null;
     const token = Object.keys(values).find(k=>rule.endsWith(k));
     const column = rule.startsWith('{列}');
     const prefix = column ? rule.slice(3).trim() :
       token ? rule.slice(0,-token.length).trim() : rule;
     return {id:i+1, prefix, column, value:values[token]};
-  });
+  }).filter(Boolean);
   const columnRules = selectors.filter(r=>r.column);
   const columns = new WeakMap();
   function columnIndex(cell) {
