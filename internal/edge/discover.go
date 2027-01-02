@@ -7,6 +7,20 @@ import (
 	"ui-compare/internal/capture"
 )
 
+// Frame numbers are probe-local indexes, never browser or CDP identifiers.
+// The old benchmark expects a root path of [] and a path per child.
+type discoveryFrame struct {
+	Frame            int      `json:"frame"`
+	Parent           *int     `json:"parent,omitempty"`
+	Frames           []string `json:"frames"`
+	Depth            int      `json:"depth"`
+	Status           string   `json:"status"`
+	Reason           string   `json:"reason,omitempty"`
+	Visible          bool     `json:"visible"`
+	ScrollCount      int      `json:"scrollCount"`
+	ScrollCandidates int      `json:"scrollCandidates"`
+}
+
 // Discovery exposes aggregate counts, never page text or selectors.
 type Discovery struct {
 	Frames, Regions        [2]int

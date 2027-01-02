@@ -60,8 +60,9 @@ func (m *Manager) prepareConfig(ctx context.Context, cfg *capture.Config, ask Qu
 			return Access{}, err
 		}
 	}
+	var alternatives [2]bool
 	for {
-		pair, err := s.pickPair(ctx, urls, ask)
+		pair, err := s.pickPair(ctx, urls, alternatives, ask)
 		if err != nil {
 			return Access{}, err
 		}
@@ -81,6 +82,15 @@ func (m *Manager) prepareConfig(ctx context.Context, cfg *capture.Config, ask Qu
 			if err != nil || a.Confirmed {
 				return a, err
 			}
+			// Only an already authorized probe can classify a login page.
+			// Do not inspect other candidates before the operator chooses one.
+			if report := s.state.Probe; s.profiles != nil && report != nil {
+				for i, page := range []*PageInfo{&report.Before, &report.After} {
+					for _, f := range page.Frames {
+						alternatives[i] = alternatives[i] || f.Password
+					}
+				}
+			}
 			if err = s.clear(ctx, ""); err != nil {
 				return Access{}, err
 			}
@@ -90,7 +100,7 @@ func (m *Manager) prepareConfig(ctx context.Context, cfg *capture.Config, ask Qu
 	}
 }
 
-func (s *session) pickPair(ctx context.Context, urls [2]string, ask Question) (Pair, error) {
+func (s *session) pickPair(ctx context.Context, urls [2]string, alternatives [2]bool, ask Question) (Pair, error) {
 	var chosen [2]string
 	for i, url := range urls {
 		var matches []page
@@ -111,7 +121,7 @@ func (s *session) pickPair(ctx context.Context, urls [2]string, ask Question) (P
 					if (s.ownerProtocol(p.targetID) == s.protocol) != (i == 0) || !capture.SameTarget(p.address, url) {
 						continue
 					}
-					if p.targetID == s.profiles.original[i] {
+					if !alternatives[i] && p.targetID == s.profiles.original[i] {
 						matches = []page{p}
 						break
 					}
@@ -135,11 +145,22 @@ func (s *session) pickPair(ctx context.Context, urls [2]string, ask Question) (P
 		if len(matches) == 0 && s.profiles != nil {
 			return Pair{}, nil
 		}
+		if alternatives[i] && len(matches) > 1 {
+			// Offer new tabs first. Keep the original as an explicit option
+			// in case login completed there while the prompt was visible.
+			for j, p := range matches {
+				if p.targetID == s.profiles.original[i] {
+					copy(matches[j:], matches[j+1:])
+					matches[len(matches)-1] = p
+					break
+				}
+			}
+		}
 		for j, p := range matches {
 			if err := s.activate(ctx, p.targetID); err != nil {
 				return Pair{}, err
 			}
-			if s.profiles == nil || len(matches) > 1 {
+			if s.profiles == nil || len(matches) > 1 || alternatives[i] && p.targetID != s.profiles.original[i] {
 				answer, err := ask(fmt.Sprintf("%s 候选 %d/%d。确认绑定当前前台页？[y/N] ", sides[i], j+1, len(matches)))
 				if err != nil {
 					return Pair{}, err

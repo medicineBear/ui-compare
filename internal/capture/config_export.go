@@ -60,6 +60,10 @@ func structuralSelector(css string) string {
 	return css
 }
 
+// Structural removes non-structural locators from a copy for the local
+// discovery file. Never serialize the original target or its business keys.
+func (t Target) Structural() Target { return exportTarget(t) }
+
 func exportTarget(t Target) Target {
 	t.Selector = structuralSelector(t.Selector)
 	t.Frames = slices.Clone(t.Frames)

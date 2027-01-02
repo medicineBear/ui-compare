@@ -24,6 +24,7 @@ func (d *liveDoc) measure(node objectID) (capture.Geometry, error) {
 		if err := doc.parent.value(doc.owner, capture.GeometryJS, &parent); err != nil {
 			return capture.Geometry{}, err
 		}
+		parent.SeparateSurface = doc.sid != doc.parent.sid && doc.run.env.DPR == 1
 		owners = append(owners, parent)
 	}
 	return capture.ComposeGeometry(m, owners...)
@@ -171,8 +172,12 @@ func (p *livePage) screenshot() (*image.NRGBA, error) {
 	params := map[string]any{"format": "png", "fromSurface": true, "captureBeyondViewport": false,
 		"clip": map[string]any{"x": view.X, "y": view.Y, "width": env.Width, "height": env.Height, "scale": 1 / env.DPR}}
 	var reply struct{ Data string }
-	r.ws.SetReadLimit(68 << 20)
-	defer r.ws.SetReadLimit(8 << 20)
+	wire := r.ownerProtocol(p.tab.targetID)
+	if wire == nil {
+		return nil, errChanged
+	}
+	wire.ws.SetReadLimit(68 << 20)
+	defer wire.ws.SetReadLimit(8 << 20)
 	if err := r.call(r.ctx, p.doc.sid, "Page.captureScreenshot", params, &reply); err != nil {
 		return nil, err
 	}

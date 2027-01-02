@@ -167,7 +167,7 @@ func (c *collection) configured() error {
 }
 
 // Metadata is generated only in a new private task directory. Avoid exposing
-// paths, CDP identifiers, business text, URLs, selectors or mask expressions.
+// paths, CDP identifiers, business text, URLs, arbitrary selectors or mask expressions.
 func (c *collection) saveRecord(dir, name string, v any) error {
 	errSave := errors.New("无法保存采集记录，请检查输出目录")
 	data, err := json.MarshalIndent(v, "", "  ")
@@ -191,19 +191,29 @@ func (c *collection) saveRecord(dir, name string, v any) error {
 }
 
 func (c *collection) saveDiscovery(dir string) error {
-	result := map[string]any{}
+	result := map[string]any{"version": 1, "issueCount": len(c.config.DiscoveryIssues)}
 	for i, in := range c.inventory {
 		type item struct {
 			capture.Candidate
-			ID      string `json:"id"`
-			Insets  [4]int `json:"insets"`
-			Virtual bool   `json:"virtual"`
+			ID       string   `json:"id"`
+			Frame    int      `json:"frame"`
+			Frames   []string `json:"frames"`
+			Selector string   `json:"selector"`
+			Extent   [2]int   `json:"extent"`
+			Visible  bool     `json:"visible"`
+			Insets   [4]int   `json:"insets"`
+			Virtual  bool     `json:"virtual"`
 		}
 		items := make([]item, len(in.items))
 		for j, t := range in.items {
-			items[j] = item{t.meta, capture.CandidateID(j), t.insets, t.virtual}
+			safe := t.target().Structural()
+			if safe.Frames == nil {
+				safe.Frames = []string{}
+			}
+			items[j] = item{Candidate: t.meta, ID: capture.CandidateID(j), Insets: t.insets, Virtual: t.virtual,
+				Frame: t.frame, Frames: safe.Frames, Selector: safe.Selector, Extent: t.extent, Visible: t.visible}
 		}
-		result[sides[i]] = map[string]any{"frames": in.frameRows, "regions": items}
+		result[sides[i]] = map[string]any{"frames": in.records, "regions": items, "skippedCount": in.skipped}
 	}
 	return c.saveRecord(dir, "discovery.json", result)
 }

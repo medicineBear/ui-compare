@@ -123,6 +123,7 @@ func launchProfile(ctx context.Context, profile string, headless bool, extraFlag
 					return nil, errLaunch
 				default:
 					p.exited = done
+					p.process, p.port, p.path = cmd.Process, port, path
 					return p, nil
 				}
 			}

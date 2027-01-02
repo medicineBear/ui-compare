@@ -97,7 +97,9 @@ func launchPair(parent context.Context, headless bool) (*Manager, error) {
 	m := New()
 	for i, side := range sides {
 		ctx, cancel := context.WithTimeout(parent, 20*time.Second)
-		p, err := launchProfile(ctx, filepath.Join(root, side), headless)
+		// OOPIFs inherit process scale, not the top tab's metrics override.
+		// Apply the same CSS-pixel scale only to these two owned processes.
+		p, err := launchProfile(ctx, filepath.Join(root, side), headless, "--force-device-scale-factor=1")
 		var browser *session
 		if err == nil {
 			browser, err = start(ctx, p, true)

@@ -51,7 +51,14 @@ func disconnect(p *protocol, managed bool) {
 	if managed {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
-		_ = p.call(ctx, "", "Browser.close", nil, nil)
+		if err := p.call(ctx, "", "Browser.close", nil, nil); err != nil && p.process != nil {
+			// If the original wire timed out, retry only on the exact endpoint
+			// verified during this launch. Never reread a reused profile's port.
+			if retry, err := connect(ctx, p.port, p.path); err == nil {
+				_ = retry.call(ctx, "", "Browser.close", nil, nil)
+				retry.close()
+			}
+		}
 	}
 	// Closing this socket also detaches its page sessions. Never close
 	// windows or navigate pages in a user-supplied debugging instance.
@@ -60,6 +67,15 @@ func disconnect(p *protocol, managed bool) {
 		select {
 		case <-p.exited:
 		case <-time.After(3 * time.Second):
+			// Last resort for a hung owned process. Use the retained child
+			// handle, never a profile lookup, PID scan, or executable name.
+			if p.process != nil {
+				_ = p.process.Kill()
+				select {
+				case <-p.exited:
+				case <-time.After(2 * time.Second):
+				}
+			}
 		}
 	}
 }

@@ -24,14 +24,15 @@ const ScrollJS = `function(x, y) {
   return true;
 }`
 
-// Measurement uses local CSS coordinates. Keep fractional origins until every
-// ancestor iframe has been applied, including the outermost one.
+// Measurement uses local CSS coordinates. Keep fractional origins within
+// each rendering surface up to the next compositor boundary.
 type Measurement struct {
 	X, Y, L, T, R, D, SX, SY float64
 	W, H, Width, Height      int
 	Gutter                   [2]float64
 	Corners                  [][]float64
 	RTL, Unsupported         bool
+	SeparateSurface          bool `json:"-"` // owner of an independently rasterized 1:1 child
 }
 
 // Geometry is the clipping and placement information for one scroll position.
@@ -75,6 +76,17 @@ func shiftCorners(corners [][]float64, x, y float64) [][]float64 {
 	return out
 }
 
+func snapSurface(pos, start, end float64, size int) (float64, float64, float64) {
+	snapped := math.Floor(pos + 0.5)
+	if math.Abs(start-pos) <= 1e-6 {
+		start = snapped
+	}
+	if math.Abs(end-(pos+float64(size))) <= 1e-6 {
+		end = snapped + float64(size)
+	}
+	return snapped, max(start, snapped), min(end, snapped+float64(size))
+}
+
 // ComposeGeometry converts a measurement to top-level CSS pixels. Supply
 // frame owners from the closest parent outwards. An empty Clip is deliberate:
 // if an element vanishes mid-round the caller must retain the drift diagnosis.
@@ -102,6 +114,13 @@ func ComposeGeometry(m Measurement, owners ...Measurement) (Geometry, error) {
 			return Geometry{}, err
 		}
 		if i != 0 {
+			// A cross-process frame is composited as a separate surface.
+			// At 1:1 scale its grid was already snapped in the child renderer.
+			// Preserve genuinely clipped edges instead of rounding them out.
+			if p.SeparateSurface {
+				x, l, r = snapSurface(x, l, r, m.W)
+				y, t, b = snapSurface(y, t, b, m.H)
+			}
 			x, y = x+p.X, y+p.Y
 			l, t = max(p.L, l+p.X), max(p.T, t+p.Y)
 			r, b = min(p.R, r+p.X), min(p.D, b+p.Y)

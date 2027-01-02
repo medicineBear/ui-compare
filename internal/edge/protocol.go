@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -33,6 +34,9 @@ type protocol struct {
 	sessions map[string]*protocol
 	ws       *websocket.Conn
 	exited   <-chan struct{}
+	process  *os.Process // only assigned by launchProfile
+	port     int
+	path     string
 	next     int
 	onEvent  func(string, string, json.RawMessage)
 }
@@ -101,7 +105,19 @@ func (p *protocol) call(ctx context.Context, session, method string, params any,
 			return errChanged
 		}
 	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	// A cancelled WebSocket read destroys the connection. Finish this
+	// bounded command on managed Edge so Shutdown can still close it.
+	deadline := time.Now().Add(10 * time.Second)
+	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+		deadline = d
+	}
+	if p.process != nil {
+		ctx = context.WithoutCancel(ctx)
+	}
+	ctx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 	p.next++
 	request := struct {

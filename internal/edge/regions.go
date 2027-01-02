@@ -221,6 +221,9 @@ type discovered struct {
 type regionTarget struct {
 	element
 	meta       capture.Candidate
+	frame      int
+	extent     [2]int
+	visible    bool
 	insets     [4]int
 	virtual    bool
 	selector   string
@@ -237,7 +240,9 @@ type planned struct {
 type inventory struct {
 	items     []regionTarget
 	frames    int
-	frameRows []map[string]any
+	frameRows []map[string]any // snapshot summary, no locators
+	records   []discoveryFrame
+	skipped   int
 }
 
 func (in inventory) candidates() []capture.Candidate {
@@ -256,9 +261,7 @@ func (p *livePage) discover() (inventory, error) {
 		if err := d.run.check(); err != nil {
 			return result, err
 		}
-		if d.status != "ok" {
-			continue
-		}
+		record := discoveryFrame{Frame: d.index, Status: "ok", Visible: true, Frames: []string{}}
 		var root objectID
 		if d.parent == nil {
 			root = p.scope.root
@@ -274,6 +277,8 @@ func (p *livePage) discover() (inventory, error) {
 			if err = d.parent.value(d.owner, "function(){return ("+capture.Discover+")(this,false,true).frames[0]}", &host); err != nil {
 				return result, err
 			}
+			record.Parent = &d.parent.index
+			record.Visible = host.Visible
 			label := host.Key
 			if label == "" {
 				label = host.Label
@@ -281,6 +286,25 @@ func (p *livePage) discover() (inventory, error) {
 			paths[d] = append(slices.Clone(paths[d.parent]), host.Selector)
 			labels[d] = append(slices.Clone(labels[d.parent]), label)
 			result.frames++
+			record.Frames = capture.Target{Frames: paths[d]}.Structural().Frames
+			record.Depth = len(record.Frames)
+		}
+		// Only inspect the owner in the authorized parent. Never evaluate
+		// discovery scripts inside a skipped document.
+		if d.status != "ok" {
+			record.Status = "skipped"
+			switch d.status {
+			case "hidden":
+				record.Reason = "隐藏或零尺寸"
+				record.Visible = false
+			case "empty":
+				record.Reason = "无 src 的空白文档"
+			default:
+				return result, errFrameChange
+			}
+			result.records = append(result.records, record)
+			result.skipped++
+			continue
 		}
 		var data struct{ Regions []discovered }
 		fn := "function(scope){return (" + capture.Discover + ")(scope||null,false,true)}"
@@ -290,9 +314,13 @@ func (p *livePage) discover() (inventory, error) {
 		if len(data.Regions)+len(result.items) > 1000 {
 			return result, errors.New("滚动区域过多，请缩小对比范围")
 		}
+		record.ScrollCount = len(data.Regions)
+		record.ScrollCandidates = record.ScrollCount
+		result.records = append(result.records, record)
 		result.frameRows = append(result.frameRows, map[string]any{"frame": d.index, "depth": len(paths[d]), "scrollCandidates": len(data.Regions)})
 		for _, item := range data.Regions {
-			target := regionTarget{insets: item.Insets, virtual: item.Virtual, selector: item.Selector, frames: paths[d], structural: true,
+			target := regionTarget{frame: d.index, extent: item.Extent, visible: item.Visible,
+				insets: item.Insets, virtual: item.Virtual, selector: item.Selector, frames: paths[d], structural: true,
 				meta: capture.Candidate{Kind: item.Kind, Axes: item.Axes, Viewport: item.Viewport, Framed: d.parent != nil,
 					Key: item.Key, Label: item.Label, Role: item.Role, Context: labels[d]}}
 			if !item.Visible {

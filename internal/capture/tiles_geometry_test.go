@@ -56,6 +56,22 @@ func TestTileGeometryFractionalOrigins(t *testing.T) {
 	}
 }
 
+func TestTileGeometrySeparateSurface(t *testing.T) {
+	child := Measurement{X: 5.35, Y: 8.65, L: 5.35, T: 8.65, R: 35.35, D: 38.65, W: 30, H: 30}
+	frame := Measurement{X: 10.35, Y: 12.65, L: 10.35, T: 12.65, R: 110.35, D: 112.65, W: 100, H: 100}
+	if got := measured(t, child, frame).Clip; got != [4]int{16, 21, 46, 51} {
+		t.Fatalf("same surface %v", got)
+	}
+	frame.SeparateSurface = true
+	if got := measured(t, child, frame).Clip; got != [4]int{15, 22, 45, 52} {
+		t.Fatalf("independent surfaces %v", got)
+	}
+	child.L, child.D = 8.2, 35.8
+	if got := measured(t, child, frame).Clip; got != [4]int{19, 22, 45, 48} {
+		t.Fatalf("ancestor clip %v", got)
+	}
+}
+
 func TestTileGeometryRejectsUnsupported(t *testing.T) {
 	for _, m := range []Measurement{
 		{Unsupported: true}, {RTL: true}, {R: math.Inf(1)}, {SX: math.NaN()},
