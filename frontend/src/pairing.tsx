@@ -15,6 +15,7 @@ export type PairingState = OutputState & {
   revision: number
   pairs: Pairs
   dirty: boolean
+  autoFillWarning?: string
   running: boolean
   progress: { stage: string, percent: number }
   error?: string
@@ -207,6 +208,7 @@ export function PairWorkspace({ task, busy, change }: {
       <div>
         <h2>复核未自动配对的区域</h2>
         <p className="hint">选择含 manifest.json 和两侧快照的任务目录，查看单侧截图，再为新旧区域建立一对一关系。</p>
+        {task?.autoFillWarning && <p className="warning" role="alert">{task.autoFillWarning}</p>}
       </div>
     </div>}
   </>

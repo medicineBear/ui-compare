@@ -8,6 +8,7 @@ import (
 	"maps"
 	"mime"
 	"net/http"
+	"path/filepath"
 	"strconv"
 
 	"ui-compare/internal/comparison"
@@ -17,19 +18,21 @@ import (
 // pickers, progress, cancellation and report launcher for recomputation.
 type pairing struct {
 	*offline
-	catalog     *comparison.PairSource
-	pairs       map[string]string
-	revision    uint64
-	viewed      map[string]map[string]bool
-	previewSlot chan struct{}
+	catalog         *comparison.PairSource
+	pairs           map[string]string
+	revision        uint64
+	viewed          map[string]map[string]bool
+	previewSlot     chan struct{}
+	autoFillWarning string
 }
 
 type pairingState struct {
 	taskState
-	Catalog  *comparison.PairSource `json:"catalog,omitempty"`
-	Pairs    map[string]string      `json:"pairs"`
-	Revision uint64                 `json:"revision"`
-	Dirty    bool                   `json:"dirty"`
+	Catalog         *comparison.PairSource `json:"catalog,omitempty"`
+	Pairs           map[string]string      `json:"pairs"`
+	Revision        uint64                 `json:"revision"`
+	Dirty           bool                   `json:"dirty"`
+	AutoFillWarning string                 `json:"autoFillWarning,omitempty"`
 }
 
 type pairRequest struct {
@@ -83,6 +86,7 @@ func (p *pairing) serve(w http.ResponseWriter, r *http.Request) {
 	case "":
 		if !p.state.Running {
 			p.refreshOutput()
+			p.autofill()
 		}
 	case "output", "default", "folder", "open":
 		if !p.reportAction(w, action) {
@@ -112,6 +116,7 @@ func (p *pairing) serve(w http.ResponseWriter, r *http.Request) {
 		p.viewed = map[string]map[string]bool{"before": {}, "after": {}}
 		p.state.Paths[action] = path
 		p.state.Result, p.state.Error, p.state.OpenWarning = nil, "", ""
+		p.autoFillWarning = ""
 	case "add", "remove", "reset":
 		next := maps.Clone(p.pairs)
 		switch action {
@@ -167,9 +172,43 @@ func (p *pairing) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	state := pairingState{taskState: p.state, Catalog: p.catalog, Pairs: p.pairs, Revision: p.revision,
-		Dirty: p.catalog != nil && !maps.Equal(p.pairs, p.catalog.Original)}
+		Dirty: p.catalog != nil && !maps.Equal(p.pairs, p.catalog.Original), AutoFillWarning: p.autoFillWarning}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(state)
+}
+
+// autofill reuses the most recently completed report as the pairing source
+// exactly once, only while no source has been selected. It validates the
+// report identity (when one exists) and then reopens the task directory with
+// the same read-only checks as a manual selection, so a replaced, renamed or
+// otherwise invalidated task stops here with a prompt instead of being opened.
+func (p *pairing) autofill() {
+	if p.catalog != nil || p.current == nil {
+		return
+	}
+	report := p.current.get()
+	if report == nil || report.Report == "" {
+		return
+	}
+	if report.identity != nil {
+		if err := report.identity.Check(report.Report); err != nil {
+			p.autoFillWarning = "当前报告任务已失效或目录被替换，请重新选择原任务目录。"
+			return
+		}
+	}
+	dir := filepath.Dir(report.Report)
+	catalog, err := comparison.OpenPairSource(dir)
+	if err != nil {
+		p.autoFillWarning = "当前报告任务无法读取，请重新选择原任务目录。"
+		return
+	}
+	p.catalog = catalog
+	p.revision++
+	p.pairs = maps.Clone(catalog.Original)
+	p.viewed = map[string]map[string]bool{"before": {}, "after": {}}
+	p.state.Paths["source"] = dir
+	p.state.Result, p.state.Error, p.state.OpenWarning = nil, "", ""
+	p.autoFillWarning = ""
 }
 
 func (p *pairing) preview(w http.ResponseWriter, r *http.Request) {

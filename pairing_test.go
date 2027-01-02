@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -195,5 +196,176 @@ func TestDesktopPairing(t *testing.T) {
 	}
 	if s.Result == nil || s.Result.ComparisonStatus != "review" || s.Result.Verdict != "unknown" || len(s.Pairs) != 0 {
 		t.Fatal("clearing pairs did not preserve unpaired evidence")
+	}
+}
+
+// pairingAutofill runs a replay report through the live task so the shared
+// current-report holder carries a summary with a report identity, then returns
+// the generated task directory.
+func pairingAutofillReport(t *testing.T, d *desktop) string {
+	t.Helper()
+	source := desktopPairSource(t)
+	output := t.TempDir()
+	if err := d.live.setOutput(output); err != nil {
+		t.Fatal(err)
+	}
+	folder, err := d.live.runFolder("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.live.start(comparison.Options{Mode: "replay", Source: source, Output: output, Threshold: 18, Folder: folder})
+	<-d.live.done
+	if d.live.state.Result == nil || d.live.state.Error != "" {
+		t.Fatalf("replay report failed: %s", d.live.state.Error)
+	}
+	return filepath.Dir(d.live.state.Result.Report)
+}
+
+func pairingGET(t *testing.T, h http.Handler) pairingState {
+	t.Helper()
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "/api/pairing", nil))
+	if w.Code != 200 {
+		t.Fatalf("GET /api/pairing: %d %s", w.Code, w.Body.String())
+	}
+	var s pairingState
+	if err := json.Unmarshal(w.Body.Bytes(), &s); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func TestDesktopPairingAutofill(t *testing.T) {
+	d := newDesktopAt(t.TempDir())
+	t.Cleanup(d.shutdown)
+	h := d.assets()
+
+	if s := pairingGET(t, h); s.Catalog != nil || s.AutoFillWarning != "" {
+		t.Fatal("fresh pairing autofilled without a completed report")
+	}
+
+	reportDir := pairingAutofillReport(t, d)
+	s := pairingGET(t, h)
+	if s.Catalog == nil || s.Paths["source"] != reportDir || s.AutoFillWarning != "" || s.Revision != 1 {
+		t.Fatalf("did not autofill current report: %+v", s)
+	}
+	if len(s.Catalog.Items["before"]) != 2 || len(s.Catalog.Items["after"]) != 2 || s.Catalog.Threshold != 18 {
+		t.Fatal("autofilled catalog missing single-side evidence")
+	}
+	preview := httptest.NewRecorder()
+	h.ServeHTTP(preview, httptest.NewRequest("GET", "/api/pairing/preview/before/0?revision=1", nil))
+	if preview.Code != 200 {
+		t.Fatal("autofilled task did not preview its evidence")
+	}
+
+	other := desktopPairSource(t)
+	d.pairing.pick = func(field string) (string, error) { return other, nil }
+	w := httptest.NewRecorder()
+	manual := httptest.NewRequest("POST", "/api/pairing/source", strings.NewReader(`{"revision":1}`))
+	manual.Header.Set("Content-Type", "application/json")
+	h.ServeHTTP(w, manual)
+	if w.Code != 200 {
+		t.Fatalf("manual change failed: %d %s", w.Code, w.Body.String())
+	}
+	var changed pairingState
+	if err := json.Unmarshal(w.Body.Bytes(), &changed); err != nil {
+		t.Fatal(err)
+	}
+	if changed.Paths["source"] != other || changed.Catalog == nil {
+		t.Fatal("manual selection did not replace the autofilled source")
+	}
+}
+
+func TestDesktopPairingAutofillInvalidated(t *testing.T) {
+	d := newDesktopAt(t.TempDir())
+	t.Cleanup(d.shutdown)
+	h := d.assets()
+	reportDir := pairingAutofillReport(t, d)
+	if err := os.Rename(reportDir, reportDir+"-replaced"); err != nil {
+		t.Fatal(err)
+	}
+	s := pairingGET(t, h)
+	if s.Catalog != nil || s.AutoFillWarning == "" {
+		t.Fatalf("replaced report autofilled or no prompt: %+v", s)
+	}
+	if strings.Contains(s.AutoFillWarning, reportDir) {
+		t.Fatal("autofill warning leaked a task path")
+	}
+}
+
+func TestDesktopPairingAutofillMissingTask(t *testing.T) {
+	d := newDesktopAt(t.TempDir())
+	t.Cleanup(d.shutdown)
+	source := desktopPairSource(t)
+	output := t.TempDir()
+	d.offline.start(comparison.Options{Mode: "replay", Source: source, Output: output, Threshold: 18})
+	<-d.offline.done
+	if d.offline.state.Result == nil || d.offline.state.Error != "" {
+		t.Fatalf("offline replay failed: %s", d.offline.state.Error)
+	}
+	if err := os.RemoveAll(filepath.Dir(d.offline.state.Result.Report)); err != nil {
+		t.Fatal(err)
+	}
+	s := pairingGET(t, d.assets())
+	if s.Catalog != nil || s.AutoFillWarning == "" {
+		t.Fatalf("removed report autofilled or no prompt: %+v", s)
+	}
+}
+
+func TestDesktopPairingPairingsJSONNoSource(t *testing.T) {
+	d := newDesktopAt(t.TempDir())
+	t.Cleanup(d.shutdown)
+	h := d.assets()
+	pairingAutofillReport(t, d)
+	s := pairingGET(t, h)
+	if s.Catalog == nil {
+		t.Fatal("did not autofill")
+	}
+	revision := s.Revision
+	post := func(action, body string, code int) pairingState {
+		t.Helper()
+		r := httptest.NewRequest("POST", "/api/pairing/"+action, strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != code {
+			t.Fatalf("POST %s: %d %s", action, w.Code, w.Body.String())
+		}
+		var out pairingState
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	for _, side := range []struct {
+		name  string
+		index int
+	}{{"before", 0}, {"after", 1}} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", "/api/pairing/preview/"+side.name+"/"+strconv.Itoa(side.index)+"?revision="+strconv.FormatUint(revision, 10), nil))
+		if w.Code != 200 {
+			t.Fatalf("preview %s/%d: %d", side.name, side.index, w.Code)
+		}
+	}
+	post("add", `{"revision":`+strconv.FormatUint(revision, 10)+`,"before":"R001","after":"R002"}`, 200)
+	post("run", `{"revision":`+strconv.FormatUint(revision, 10)+`,"runName":"重算 01","autoOpen":false}`, 200)
+	<-d.pairing.done
+	final := pairingGET(t, h)
+	if final.Result == nil || final.Error != "" {
+		t.Fatalf("recompute failed: %+v", final)
+	}
+	data, err := os.ReadFile(filepath.Join(filepath.Dir(final.Result.Report), "pairings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved map[string]any
+	if err := json.Unmarshal(data, &saved); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := saved["pairs"]; !ok {
+		t.Fatal("pairings.json missing pairs")
+	}
+	if _, ok := saved["source"]; ok {
+		t.Fatal("pairings.json leaked source directory name")
 	}
 }

@@ -56,9 +56,37 @@ type offline struct {
 	folders  *reportFolders
 	location *comparison.OutputLocation
 	autoOpen bool
+	current  *currentReport
 }
 
 var pickTitles = map[string]string{"before": "选择已脱敏的旧版 PNG", "after": "选择已脱敏的新版 PNG", "source": "选择含 before 和 after 的原任务目录", "output": "选择报告保存目录"}
+
+// currentReport is the most recently completed report across the offline,
+// live capture and manual pairing tasks. The retained summary keeps the report
+// identity so a later pairing open can validate the task directory before
+// reusing it; nothing else is shared or persisted.
+type currentReport struct {
+	mu     sync.Mutex
+	report *summary
+}
+
+func (c *currentReport) set(s *summary) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	c.report = s
+	c.mu.Unlock()
+}
+
+func (c *currentReport) get() *summary {
+	if c == nil {
+		return nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.report
+}
 
 func newOffline() *offline {
 	o := &offline{

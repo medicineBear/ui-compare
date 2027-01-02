@@ -259,6 +259,9 @@ func (o *offline) openReport() error {
 
 func (o *offline) finishReport(result *comparison.Result) {
 	o.state.Result = summarize(result)
+	if o.current != nil {
+		o.current.set(o.state.Result)
+	}
 	if o.autoOpen && !o.closing {
 		if err := o.openReport(); err != nil {
 			o.state.OpenWarning = err.Error()

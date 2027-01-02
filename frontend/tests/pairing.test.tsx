@@ -62,3 +62,9 @@ test('解除全部配对后允许重算，任务进行中能取消，保留待�
   assert.match(report, /没有共同可比像素/)
   assert.doesNotMatch(report, /未发现差异/)
 })
+
+test('无原任务时展示自动带入失效提示，并保留手动选择入口', () => {
+  const empty = page({ ...task, catalog: undefined, autoFillWarning: '当前报告任务已失效或目录被替换，请重新选择原任务目录。' })
+  assert.match(empty, /当前报告任务已失效或目录被替换，请重新选择原任务目录/)
+  assert.match(empty, /选择原任务目录/)
+})

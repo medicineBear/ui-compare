@@ -30,7 +30,12 @@ func newDesktop() *desktop {
 func newDesktopAt(root string) *desktop {
 	manager := edge.New()
 	folders := newReportFolders(root)
-	return &desktop{offline: newOffline(), edge: manager, pairing: newPairing(folders), live: newLiveTasks(manager, folders)}
+	d := &desktop{offline: newOffline(), edge: manager, pairing: newPairing(folders), live: newLiveTasks(manager, folders)}
+	current := &currentReport{}
+	d.offline.current = current
+	d.pairing.current = current
+	d.live.current = current
+	return d
 }
 
 func (d *desktop) shutdown() {
