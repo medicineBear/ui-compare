@@ -77,16 +77,23 @@ export function useImportedScene(): SceneImport {
   }
 
   async function clear() {
-    if (!scene) return
-    setScene(undefined)
+    const previous = scene
     setError('')
+    if (!previous) return
+    setBusy(true)
+    setScene(undefined)
     try {
-      await fetch('/api/capture/clearimport', {
+      const response = await fetch('/api/capture/clearimport', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
       })
-    } catch {
-      // A staged import is also consumed when capture starts; clearing the
-      // local view must never keep stale configuration active in the UI.
+      if (!response.ok) throw new Error(importFailure(response.status, await response.text()))
+    } catch (reason) {
+      // Keep the displayed summary consistent when the server rejected the
+      // clear request; a later capture still replaces the staged config.
+      setScene(previous)
+      setError(reason instanceof Error && reason.message ? reason.message : fallbackError)
+    } finally {
+      setBusy(false)
     }
   }
 

@@ -182,6 +182,12 @@ func TestDesktopSceneImportRequests(t *testing.T) {
 	// Malformed requests still fail closed.
 	captureRequest(t, h, "/import", "{} {}", http.StatusBadRequest)
 	captureRequest(t, h, "/import", `{"unknown":true}`, http.StatusBadRequest)
+	d.live.picking = true
+	captureRequest(t, h, "/import", "{}", http.StatusConflict)
+	d.live.picking = false
+	d.live.preview = &edge.Preview{}
+	captureRequest(t, h, "/import", "{}", http.StatusConflict)
+	d.live.preview = nil
 
 	captureRequest(t, h, "/clearimport", "{}", http.StatusOK)
 	if current := captureState(t, h); current.Import != nil {
@@ -264,7 +270,7 @@ func TestDesktopSceneImportApply(t *testing.T) {
 	// Client-supplied scope/masks are ignored when a validated file is used.
 	w = run(`,"scope":"manual","ignoreTime":"time","defaultMasks":false,"valueMasks":{"dates":false,"rules":["UI-RULE"]}`, http.StatusOK)
 	var started liveState
-	if err := json.Unmarshal(w.Body.Bytes(), &started); err != nil || !started.Running || started.Import != nil {
+	if err := json.Unmarshal(w.Body.Bytes(), &started); err != nil || !started.Running || started.Scope != "dialog" || started.Import != nil {
 		t.Fatalf("import was not consumed on start: %v %+v", err, started)
 	}
 	select {
@@ -286,12 +292,13 @@ func TestDesktopSceneImportApply(t *testing.T) {
 		t.Fatalf("file config not applied: %+v", cfg)
 	}
 	if got.Access.Pair != (edge.Pair{Before: "a", After: "b"}) || got.Access.Review != "r" || !got.Access.Confirmed ||
-		got.Threshold != 12 || got.Output != out || got.Folder == nil || got.Folder.Name != "导入 01" || got.Auto {
+		got.Scope != "dialog" || got.Threshold != 12 || got.Output != out || got.Folder == nil ||
+		got.Folder.Name != "导入 01" || got.Auto {
 		t.Fatalf("request options lost: %+v", got)
 	}
 	// The consumed revision cannot be replayed.
 	captureRequest(t, h, "/run", `{"before":"a","after":"b","review":"r","confirmed":true,"threshold":12,"importRevision":`+jsonNumber(rev)+`}`, http.StatusBadRequest)
-	if state := captureState(t, h); state.Import != nil || state.Running || state.Error != "" {
+	if state := captureState(t, h); state.Import != nil || state.Running || state.Error != "" || state.Scope != "dialog" {
 		t.Fatalf("unexpected final state %+v", state)
 	}
 
@@ -309,18 +316,19 @@ func TestDesktopSceneImportApply(t *testing.T) {
 	rev = state.Import.Revision
 	captureRequest(t, h, "/run", `{"before":"a","after":"b","review":"r","confirmed":true,"threshold":12,"importRevision":`+jsonNumber(rev)+`}`, http.StatusOK)
 	<-startedCh
+	captureRequest(t, h, "/import", "{}", http.StatusConflict)
 	captureRequest(t, h, "/cancel", "{}", http.StatusOK)
 	select {
 	case <-d.live.done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("cancelled worker did not exit")
 	}
-	if state := captureState(t, h); state.Running || state.Error == "" || state.Import != nil {
+	if state := captureState(t, h); state.Running || state.Error != "已取消采集" || state.Import != nil || state.Scope != "dialog" {
 		t.Fatalf("cancel left state %+v", state)
 	}
 }
 
-func TestDesktopSceneImportClearInFlight(t *testing.T) {
+func TestDesktopSceneImportClearRejectsStaleRevision(t *testing.T) {
 	d := newDesktopAt(t.TempDir())
 	t.Cleanup(d.shutdown)
 	h := d.assets()
@@ -440,7 +448,7 @@ func TestLocalDesktopSceneImport(t *testing.T) {
 		resultError += fmt.Sprintf(" status=%s comparison=%s verdict=%s regions=%d changed=%d",
 			state.Result.Status, state.Result.ComparisonStatus, state.Result.Verdict, state.Result.Regions, state.Result.Changed)
 	}
-	if state.Error != "" || state.Result == nil || state.Result.Status != "complete" ||
+	if state.Error != "" || state.Scope != "page" || state.Result == nil || state.Result.Status != "complete" ||
 		state.Result.Verdict != "changed" || state.Result.Regions != 2 || state.Result.Changed < 800 ||
 		state.Import != nil {
 		t.Fatalf("imported capture failed: %s", resultError)

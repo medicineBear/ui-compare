@@ -265,7 +265,8 @@ func (c *liveTasks) run(req *startCapture) error {
 		// a cancelled or finished capture cannot reuse stale input.
 		c.importCfg, c.imported = nil, nil
 		c.importRev++
-		c.work(edge.CaptureOptions{Access: req.Access, Threshold: *req.Threshold, Output: output, Folder: folder, Config: imported}, "")
+		c.work(edge.CaptureOptions{Access: req.Access, Scope: imported.Scope, Threshold: *req.Threshold,
+			Output: output, Folder: folder, Config: imported}, "")
 		return nil
 	}
 	// Any accepted capture replaces the staged import, including a built-in
@@ -321,7 +322,11 @@ func (c *liveTasks) work(opts edge.CaptureOptions, side string) {
 		if err != nil {
 			c.state.Error = err.Error()
 			if errors.Is(err, context.Canceled) {
-				c.state.Error = "已取消点选"
+				if opts.Scope == "manual" {
+					c.state.Error = "已取消点选"
+				} else {
+					c.state.Error = "已取消采集"
+				}
 			}
 			return
 		}

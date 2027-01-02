@@ -191,6 +191,8 @@ export function CaptureWorkspace({ task, access, busy, checking, change, scope: 
   const settings = useOutputDraft()
   const confirmed = !!access && access.review === review
   const imported = sceneImport?.scene
+  const importedRevision = imported?.revision
+  useEffect(() => { setReview('') }, [importedRevision])
   const input = imported
     ? captureImportInput(access, imported.revision, { scope, threshold, masks, confirmed })
     : captureInput(access, { scope, threshold, masks, confirmed })
