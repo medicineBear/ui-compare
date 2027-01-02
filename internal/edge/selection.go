@@ -156,16 +156,20 @@ func previewImage(src *image.NRGBA) ([]byte, error) {
 	return b.Bytes(), nil
 }
 
+func safeElementTag(tag string) string {
+	// A custom element name can include business identifiers.
+	switch tag {
+	case "section", "article", "dialog", "div", "main", "iframe", "table", "aside", "form", "span", "button":
+		return tag
+	default:
+		return "其他元素"
+	}
+}
+
 func selectionDetails(p *livePage, g capture.Geometry, in inventory, revision int) selectionInfo {
 	clip := bounds(g.Clip)
-	info := selectionInfo{Revision: revision, Tag: p.scope.tag, Bounds: g.Bounds, Size: g.Window,
+	info := selectionInfo{Revision: revision, Tag: safeElementTag(p.scope.tag), Bounds: g.Bounds, Size: g.Window,
 		Visible: [2]int{clip.Dx(), clip.Dy()}, Frames: in.frames, Detected: len(in.items)}
-	// A custom element name can include business identifiers.
-	switch info.Tag {
-	case "section", "article", "dialog", "div", "main", "iframe", "table", "aside", "form", "span", "button":
-	default:
-		info.Tag = "其他元素"
-	}
 	for _, target := range in.items {
 		if target.meta.Skip == "" {
 			info.Regions++

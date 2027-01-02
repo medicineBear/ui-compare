@@ -150,6 +150,35 @@ input, progress { accent-color: var(--blue) }
 .probe-tools { display: flex; gap: 8px }
 .probe-tools .primary { padding: 7px 14px }
 .selection.has-probe { position: static }
+.dialog-diagnosis {
+  margin-top: 16px; padding: 16px 18px; border: 1px solid #edc88b; border-left: 4px solid #bb651c;
+  border-radius: 8px; background: #fffaf2; font-size: 13px;
+}
+.dialog-diagnosis.passed { border-color: #bfe0da; border-left-color: #139684; background: #f4fbf9 }
+.dialog-diagnosis h2 { margin-bottom: 8px }
+.dialog-diagnosis .warning { margin: 0 0 10px }
+.dialog-diagnosis .hint { margin-top: 10px }
+.diagnosis-sides {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 12px;
+  border: 1px solid #e8dfd1; border-radius: 8px; background: #fff;
+}
+.diagnosis-sides > div { min-width: 0; padding: 12px 14px }
+.diagnosis-sides > div + div { border-left: 1px solid #e8dfd1 }
+.diagnosis-sides h3 { font-size: 13px; color: #17263d }
+.diagnosis-sides .before .dot { background: var(--blue) }
+.diagnosis-sides .after .dot { background: #139684 }
+.diagnosis-count { margin-top: 6px; font-weight: 600 }
+.diagnosis-item {
+  margin-top: 7px; padding-top: 7px; border-top: 1px solid #eef1f5;
+  color: #3f5065; line-height: 1.8; overflow-wrap: anywhere;
+}
+.diagnosis-item code { font-size: 12px; background: #f0f3f7; border-radius: 4px; padding: 1px 5px }
+.diagnosis-actions { justify-content: flex-start; gap: 10px; margin-top: 14px }
+.diagnosis-actions .primary { padding: 7px 14px; font-size: 13px }
+@media (max-width: 880px) {
+  .diagnosis-sides { grid-template-columns: minmax(0, 1fr) }
+  .diagnosis-sides > div + div { border-left: 0; border-top: 1px solid #e8dfd1 }
+}
 .probe-result { border-top: 1px solid var(--line); padding-top: 20px; font-size: 13px }
 .probe-result .hint { margin: 8px 0 12px }
 .probe-result .sides { margin-top: 16px; align-items: start }

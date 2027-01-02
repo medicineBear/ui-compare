@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { EdgeState } from './edge'
+import type { DialogDiagnosis, EdgeState } from './edge'
 import { defaultMasks, MaskSettings, type MaskOptions } from './masks'
 import { Outcome } from './offline'
 import { OutputSettings, useOutputDraft, type OutputAction, type OutputState } from './output'
@@ -13,7 +13,7 @@ const hints = {
   manual: '请在 Edge 依次点选旧版和新版的弹窗外框。滚轮或 ↑↓ 调整层级，单击选中，Esc 取消。预览后再确认采集。',
 }
 const sides = { before: '旧版', after: '新版' }
-type Scope = keyof typeof scopes
+export type Scope = keyof typeof scopes
 type Side = keyof typeof sides
 type Access = { before: string, after: string, review: string }
 type Draft = { scope: Scope, threshold: string, masks: MaskOptions, confirmed: boolean }
@@ -166,10 +166,16 @@ function PreviewCheck({ preview, current, checking, busy, change }: {
   </div>
 }
 
-export function CaptureWorkspace({ task, access, busy, checking, change }: {
-  task: CaptureState, access?: Access, busy: boolean, checking?: boolean, change: Change
+export function CaptureWorkspace({ task, access, busy, checking, change, scope: controlledScope, onScope, diagnosis }: {
+  task: CaptureState, access?: Access, busy: boolean, checking?: boolean, change: Change,
+  scope?: Scope, onScope?: (scope: Scope) => void, diagnosis?: DialogDiagnosis
 }) {
-  const [scope, setScope] = useState<Scope>(task.scope || 'auto')
+  const [ownScope, setOwnScope] = useState<Scope>(task.scope || 'auto')
+  const scope = controlledScope ?? ownScope
+  const chooseScope = (next: Scope) => {
+    if (controlledScope === undefined) setOwnScope(next)
+    onScope?.(next)
+  }
   const [threshold, setThreshold] = useState(String(task.threshold))
   const [masks, setMasks] = useState(defaultMasks)
   const [review, setReview] = useState('')
@@ -191,7 +197,7 @@ export function CaptureWorkspace({ task, access, busy, checking, change }: {
   </div>
 
   return <>
-    {task.error && <p className="warning" role="alert">{task.error}</p>}
+    {task.error && task.error !== diagnosis?.mismatch && <p className="warning" role="alert">{task.error}</p>}
     {preview && task.destination && <p className="hint">保存到 <code>{task.destination}</code></p>}
     {preview ? <PreviewCheck key={preview.revision} preview={preview} current={!!access && preview.review === access.review}
       checking={checking} busy={busy} change={change}/> : <>
@@ -201,7 +207,7 @@ export function CaptureWorkspace({ task, access, busy, checking, change }: {
             <h2>采集范围</h2>
             <div className="switch" role="group" aria-label="采集范围">
               {(Object.keys(scopes) as Scope[]).map(key =>
-                <button key={key} disabled={busy} aria-pressed={scope === key} onClick={() => setScope(key)}>{scopes[key]}</button>)}
+                <button key={key} disabled={busy} aria-pressed={scope === key} onClick={() => chooseScope(key)}>{scopes[key]}</button>)}
             </div>
           </div>
           <p className="hint">{hints[scope]}</p>

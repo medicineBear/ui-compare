@@ -153,6 +153,7 @@ func (s *session) live(ctx, task context.Context, access Access, fn func(*liveRu
 	if err = s.perform(ctx, "refresh", Request{}); err != nil {
 		return err
 	}
+	s.state.Diagnosis = nil
 	report := s.state.Probe
 	if !access.Confirmed || s.state.Bound == nil || access.Pair != *s.state.Bound || report == nil || access.Review == "" || report.Review != access.Review || len(s.reviewed) == 0 {
 		return errReview

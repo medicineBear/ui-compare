@@ -17,7 +17,7 @@ func (d *desktop) edgeRequest(w http.ResponseWriter, r *http.Request) {
 	action := r.PathValue("action")
 	if action != "" {
 		switch action {
-		case "launch", "connect", "refresh", "new", "focus", "bind", "unbind", "disconnect", "cancel", "probe":
+		case "launch", "connect", "refresh", "new", "focus", "bind", "unbind", "disconnect", "cancel", "probe", "diagnose":
 		default:
 			http.NotFound(w, r)
 			return

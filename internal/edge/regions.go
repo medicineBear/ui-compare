@@ -30,13 +30,10 @@ type dialogScope struct {
 
 func (p *livePage) bindScope(selector string, manual objectID, group string) error {
 	d := p.doc
-	fn := "function(selector,manual){const result=(" + capture.Dialog + ")( {selector,manual:manual||null} ); if (!('root' in result)) return null; return {selector,manual:manual||null,expected:result}}"
+	fn := "function(selector,manual){const result=(" + capture.Dialog + ")( {selector,manual:manual||null} ); return {selector,manual:manual||null,expected:result}}"
 	params := d.params(fn, "", selector, manual)
 	params["objectGroup"] = group
 	id, err := d.object(params)
-	if err == errCommand {
-		return errors.New("弹窗不唯一或选区不可见，请关闭无关弹窗或重新点选")
-	}
 	if err != nil {
 		return err
 	}
@@ -47,13 +44,16 @@ func (p *livePage) bindScope(selector string, manual objectID, group string) err
 // short, sanitized preview label can be sent to the local UI.
 func (p *livePage) useScope(id objectID) error {
 	var state struct {
-		Has        bool
+		Has, Valid bool
 		Tag, Label string
 	}
 	err := p.doc.value(id, `function(){const {root,label}=this.expected;
-		return {has:!!root,tag:root?.localName || '',label:label||''}}`, &state)
+		return {valid:"root" in this.expected,has:!!root,tag:root?.localName || '',label:label||''}}`, &state)
 	if err != nil {
 		return err
+	}
+	if !state.Valid {
+		return errSelection
 	}
 	p.scope = dialogScope{expected: id, tag: state.Tag, label: state.Label}
 	if state.Has {
@@ -71,19 +71,26 @@ func (r *liveRun) automatic(scope string, selectors [2]string) error {
 			return err
 		}
 		if err := page.bindScope(selectors[i], "", r.group); err != nil {
+			if err == errSelection {
+				return dialogMismatch(titles[i] + "存在多个独立弹窗，请关闭无关弹窗或手动点选")
+			}
 			return err
 		}
 	}
 	a, b := r.pages[0].scope, r.pages[1].scope
 	switch {
 	case (a.root == "") != (b.root == ""):
-		return errors.New("只有一侧识别到弹窗，请在两侧打开对应画面")
+		found := titles[0]
+		if a.root == "" {
+			found = titles[1]
+		}
+		return dialogMismatch("只有" + found + "识别到弹窗，请在两侧打开对应画面")
 	case a.root != "" && scope == "page":
-		return errors.New("主页面仍有可见弹窗，请先关闭或切换范围")
+		return dialogMismatch("主页面仍有可见弹窗，请先关闭或切换范围")
 	case a.root == "" && (scope == "dialog" || selectors != [2]string{}):
-		return errors.New("未找到对应弹窗，请先打开或使用手动选区")
+		return dialogMismatch("未找到对应弹窗，请先打开或使用手动选区")
 	case a.label != "" && b.label != "" && a.label != b.label:
-		return errors.New("弹窗标题不一致，请核对业务记录")
+		return dialogMismatch("弹窗标题不一致，请核对业务记录")
 	}
 	return r.guard()
 }

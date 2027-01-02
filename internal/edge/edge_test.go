@@ -165,6 +165,7 @@ func TestRejectUnsafeEndpoints(t *testing.T) {
 
 type fakeBrowser struct {
 	probe        *fakeProbe
+	diagnosis    func(string) any
 	pageVersion  atomic.Int32
 	failSecond   atomic.Bool
 	closed       atomic.Bool
@@ -190,6 +191,7 @@ func (f *fakeBrowser) serve(w http.ResponseWriter, r *http.Request) {
 			Params            struct {
 				TargetID, SessionID, FrameID string
 				ContextID                    int
+				Expression                   string
 			}
 		}
 		if wsjson.Read(ctx, c, &call) != nil || f.disconnected.Load() {
@@ -235,7 +237,11 @@ func (f *fakeBrowser) serve(w http.ResponseWriter, r *http.Request) {
 			result["result"] = map[string]any{"value": host{HasSrc: true}}
 		case "Runtime.releaseObject":
 		case "Runtime.evaluate":
-			result["result"] = map[string]any{"value": f.probe.evaluate(call.SessionID, call.Params.ContextID)}
+			if f.diagnosis != nil {
+				result["result"] = map[string]any{"value": f.diagnosis(call.SessionID)}
+			} else {
+				result["result"] = map[string]any{"value": f.probe.evaluate(call.SessionID, call.Params.ContextID)}
+			}
 		case "Target.detachFromTarget":
 			f.detached.Add(1)
 		case "Browser.close":

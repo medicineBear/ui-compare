@@ -79,6 +79,21 @@ test('导航使预览过期，保留放弃操作并阻止重选和确认', () =>
   assert.doesNotMatch(html, /仍然继续采集|重选旧版|<img|other|opaque-review/)
 })
 
+test('诊断冲突时隐藏重复错误，外部切换到手动点选可直接展示提示', () => {
+  const mismatch = '只有旧版识别到弹窗，请在两侧打开对应画面'
+  const diagnosis = {
+    at: 1000, mismatch,
+    before: { count: 1, items: [{ tag: 'div', reason: 'role=dialog', width: 680, height: 420, frames: 0, hasTitle: false }] },
+    after: { count: 0, items: [] },
+  }
+  const props = { task: { ...task, error: mismatch }, access: captureAccess(state), busy: false, change: () => {} }
+  const hidden = renderToStaticMarkup(<CaptureWorkspace {...props} scope="manual" diagnosis={diagnosis}/>)
+  assert.match(hidden, /点选旧版和新版/)
+  assert.doesNotMatch(hidden, /只有旧版识别到弹窗/)
+  const visible = renderToStaticMarkup(<CaptureWorkspace {...props}/>)
+  assert.match(visible, /只有旧版识别到弹窗/)
+})
+
 test('重新打开工作区时无需等待 Edge，就能取消采集或查看报告', () => {
   const disconnected = { ...state, connected: false, probe: undefined, bound: undefined }
   const running = render({ ...manual, running: true, progress: { stage: '正在采集新版', percent: 26 } }, disconnected)

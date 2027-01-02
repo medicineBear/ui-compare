@@ -117,12 +117,18 @@ console.log('Custom mask checks passed');
 
 // 诊断和手动点选共用同一节点身份，不能把相同位置的新节点当作原弹窗。
 modal.hasAttribute=k=>k==='open';
+modal.getAttribute=k=>k==='aria-label'?'机密诊断标题':null;
 visibleDialogs=[modal];
 const info=select({diagnose:true});
 assert.equal(info.count,1);
 assert.equal(info.items[0].width,500);
 assert.equal(info.items[0].reason,'dialog[open]');
 assert.equal(info.items[0].frames,1);
+assert.equal(info.items[0].hasTitle,true);
+assert.equal('label' in info.items[0],false);
+assert.doesNotMatch(JSON.stringify(info),/机密诊断标题|label/);
+modal.getAttribute=()=>null;
+assert.equal(select({diagnose:true}).items[0].hasTitle,false);
 visibleDialogs=[];
 modal.isConnected=true;
 const chosen=select({manual:modal});

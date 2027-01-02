@@ -1,9 +1,24 @@
 import { useEffect, useState } from 'react'
 import { ProbeResult, type Probe } from './probe'
-import { captureAccess, CaptureWorkspace, useCapture } from './capture'
+import { captureAccess, CaptureWorkspace, useCapture, type Scope } from './capture'
 
 type Tab = { key: string, number: number, title: string, origin: string }
 type Pair = { before: string, after: string }
+export type DialogCandidate = {
+  tag: string
+  reason: string
+  width: number
+  height: number
+  frames: number
+  hasTitle: boolean
+}
+export type DialogList = { count: number, items: DialogCandidate[] }
+export type DialogDiagnosis = {
+  before: DialogList
+  after: DialogList
+  at: number
+  mismatch?: string
+}
 export type EdgeState = {
   connected: boolean
   managed: boolean
@@ -12,14 +27,19 @@ export type EdgeState = {
   skipped: Record<string, number>
   bound?: Pair
   probe?: Probe
+  diagnosis?: DialogDiagnosis
   notice?: string
   error?: string
 }
-type Action = 'launch' | 'connect' | 'refresh' | 'focus' | 'new' | 'bind' | 'unbind' | 'disconnect' | 'probe'
+type Action = 'launch' | 'connect' | 'refresh' | 'focus' | 'new' | 'bind' | 'unbind' | 'disconnect' | 'probe' | 'diagnose'
 type Run = (action: Action, body?: Record<string, string | number | boolean>) => void
 const empty = { before: '', after: '' }
 const sides = { before: '旧版', after: '新版' }
 const unavailable = '无法读取 Edge 连接状态，请重试。'
+const diagnosisTags = new Set(['section', 'article', 'dialog', 'div', 'main', 'iframe', 'table', 'aside', 'form', 'span', 'button'])
+const diagnosisReasons = new Set(['dialog[open]', 'role=dialog', 'role=alertdialog', 'aria-modal=true'])
+const safeTag = (tag: string) => diagnosisTags.has(tag) ? tag : '其他元素'
+const safeReason = (reason: string) => diagnosisReasons.has(reason) ? reason : '标准弹窗'
 
 function post(action: Action | 'cancel', body = {}) {
   return fetch('/api/edge/' + action, {
@@ -137,8 +157,10 @@ export function TabList({ state, pair, select, busy, run, cancelProbe }: {
         </div>
         {bound ? <div className="probe-tools">
           <button className="secondary" disabled={busy} onClick={() => run('unbind')}>解除绑定</button>
-          {cancelProbe ? <button className="secondary" onClick={cancelProbe}>取消探测</button> :
-            <button className="primary" disabled={busy} onClick={() => run('probe', bound)}>{probe ? '重新探测' : '探测页面'}</button>}
+          {cancelProbe ? <button className="secondary" onClick={cancelProbe}>取消探测</button> : <>
+            <button className="secondary" disabled={busy} onClick={() => run('diagnose', bound)}>弹窗诊断</button>
+            <button className="primary" disabled={busy} onClick={() => run('probe', bound)}>{probe ? '重新探测' : '探测页面'}</button>
+          </>}
         </div>
           : <button className="primary" disabled={busy || !ready} onClick={() => run('bind', pair)}>绑定标签页</button>}
       </div>
@@ -151,16 +173,51 @@ export function TabList({ state, pair, select, busy, run, cancelProbe }: {
   </>
 }
 
+export function DiagnosisPanel({ diagnosis, busy, manual, close }: {
+  diagnosis: DialogDiagnosis, busy: boolean, manual: () => void, close: () => void
+}) {
+  const mismatch = diagnosis.mismatch || ''
+  return <section className={mismatch ? 'dialog-diagnosis' : 'dialog-diagnosis passed'}
+    aria-label="弹窗诊断结果" role="region">
+    <h2>{mismatch ? '弹窗检查未通过' : '弹窗诊断完成'}</h2>
+    {mismatch && <p className="warning" role="alert">{mismatch}</p>}
+    <div className="diagnosis-sides">
+      {(['before', 'after'] as const).map(side => {
+        const list = diagnosis[side]
+        const shown = list.items.slice(0, 5)
+        return <div key={side} className={side}>
+          <h3><i className="dot"/>{sides[side]} · 主文档</h3>
+          <p className="diagnosis-count">{list.count ? `识别到 ${list.count} 个弹窗` : '未识别到标准弹窗'}</p>
+          {shown.map((item, index) => <p key={index} className="diagnosis-item">
+            <code>{safeTag(item.tag)}</code> · {safeReason(item.reason)} · {item.width} × {item.height}
+            {' '}· 直接包含框架 {item.frames} 个 · {item.hasTitle ? '有标题' : '未提供标题'}
+          </p>)}
+          {list.count > shown.length && <p className="hint">仅列出前 5 个</p>}
+        </div>
+      })}
+    </div>
+    <p className="hint">自动识别只检查主文档的可见标准弹窗。普通 div 可能漏识别，嵌套弹窗只计最内层。标题仅显示是否存在，不展示正文；诊断不会截图。</p>
+    <div className="actions diagnosis-actions">
+      <button className="primary" disabled={busy} onClick={manual}>切换到手动点选</button>
+      <button className="secondary" disabled={busy} onClick={close}>关闭</button>
+    </div>
+  </section>
+}
+
 export function Edge() {
   const [state, setState] = useState<EdgeState>()
   const [pair, select] = useState<Pair>(empty)
   const [busy, setBusy] = useState('')
   const [failed, setFailed] = useState(false)
+  const [scope, setScope] = useState<Scope>()
+  const [dismissed, setDismissed] = useState<number>()
   const capture = useCapture()
   const running = !!capture.task?.running
   const checkingTask = !capture.task && !capture.error
   const preview = !!capture.task?.preview
   const locked = !!busy || capture.busy || running || preview
+  const diagnosis = state?.diagnosis
+  const showDiagnosis = !!diagnosis && diagnosis.at !== dismissed
 
   function apply(next: EdgeState) {
     select(prev => reconcile(prev, next, !!state?.bound))
@@ -214,12 +271,19 @@ export function Edge() {
       : !running && !preview && (!state ? <p className="hint" role="status">正在读取连接状态…</p> : <>
         {state.error && <p className="warning" role="alert">{state.error}</p>}
         {state.connected
-          ? <TabList state={state} pair={pair} select={select} busy={locked} run={run}
-            cancelProbe={busy === 'probe' ? () => post('cancel').catch(() => setFailed(true)) : undefined}/>
+          ? <>
+            <TabList state={state} pair={pair} select={select} busy={locked} run={run}
+              cancelProbe={busy === 'probe' ? () => post('cancel').catch(() => setFailed(true)) : undefined}/>
+            {showDiagnosis && diagnosis && <DiagnosisPanel diagnosis={diagnosis} busy={locked}
+              manual={() => { setScope('manual'); setDismissed(diagnosis.at) }}
+              close={() => setDismissed(diagnosis.at)}/>}
+          </>
           : <Connection run={run} busy={busy || (locked ? 'capture' : '')}/>}
       </>)}
     {capture.task && <CaptureWorkspace task={capture.task} busy={capture.busy || !!busy} change={capture.change}
-      checking={!state && !failed} access={failed || busy ? undefined : captureAccess(state)}/>}
+      checking={!state && !failed} access={failed || busy ? undefined : captureAccess(state)}
+      scope={scope ?? capture.task.scope ?? 'auto'} onScope={setScope}
+      diagnosis={showDiagnosis ? diagnosis : undefined}/>}
     {capture.error && <p role="alert" className="warning">{capture.error}
       <button disabled={capture.busy} onClick={() => capture.change()}>刷新任务状态</button></p>}
   </>

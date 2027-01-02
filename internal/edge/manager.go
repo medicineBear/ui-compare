@@ -193,6 +193,8 @@ func (s *session) perform(ctx context.Context, action string, req Request) error
 		return err
 	}
 	switch action {
+	case "diagnose":
+		return s.diagnose(ctx, req.Pair)
 	case "refresh", "status":
 		return nil
 	case "new":

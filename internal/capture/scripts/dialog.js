@@ -15,7 +15,7 @@
       e.localName==='dialog' && e.hasAttribute('open') ? 'dialog[open]' :
       ['dialog','alertdialog'].includes(e.getAttribute('role')) ? 'role='+e.getAttribute('role') : 'aria-modal=true';
     return {reason,tag:e.localName, width:Math.round(rect.width),height:Math.round(rect.height),
-      label:readLabel(e).replace(/\s+/g,' ').slice(0,80),
+      hasTitle:!!readLabel(e),
       frames:e.querySelectorAll('iframe,frame').length+(e.localName==='iframe'?1:0)};
   }
   if (diagnose) return {count:roots.length,items:roots.slice(0,5).map(describe)};

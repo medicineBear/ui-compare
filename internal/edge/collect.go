@@ -348,6 +348,17 @@ func (m *Manager) prepare(ctx context.Context, opts CaptureOptions, dir string, 
 				}
 				c.config.Scope, c.config.RequiresDialogSelector = "dialog", true
 			} else if err := r.automatic(cfg.Scope, cfg.DialogSelectors()); err != nil {
+				// Only the desktop uses standard candidates for mismatch recovery.
+				// A configured selector may intentionally target a different node.
+				if mismatch, ok := err.(dialogMismatch); ok && opts.Config == nil && r.check() == nil {
+					if e := r.diagnose(r.ctx, opts.Pair); e == errLost {
+						return e
+					} else if e != nil {
+						return errors.New(err.Error() + "。" + errDiagnosis.Error())
+					} else if r.state.Diagnosis != nil {
+						r.state.Diagnosis.Mismatch = mismatch.Error()
+					}
+				}
 				return err
 			}
 			if err := c.preflight(); err != nil {

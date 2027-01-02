@@ -24,6 +24,8 @@ func TestEdgeAPI(t *testing.T) {
 		{"cancel", `{}`, "application/json", 204},
 		{"new", `{"url":"https://private.test/"}`, "application/json", 400},
 		{"bind", `{"before":"a","after":"b"}`, "application/json", 409},
+		{"diagnose", `{"before":"a","after":"b"}`, "application/json", 409},
+		{"diagnose", `{"label":"private"}`, "application/json", 400},
 		{"probe", `{"before":"a","after":"b"}`, "application/json", 409},
 		{"probe", `{"allow":["https://private.test"]}`, "application/json", 400},
 		{"probe", `{"expression":"private"}`, "application/json", 400},

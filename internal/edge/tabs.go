@@ -25,14 +25,15 @@ type Pair struct {
 }
 
 type State struct {
-	Connected bool           `json:"connected"`
-	Managed   bool           `json:"managed"`
-	Tabs      []Tab          `json:"tabs"`
-	Total     int            `json:"total"`
-	Skipped   map[string]int `json:"skipped"`
-	Bound     *Pair          `json:"bound,omitempty"`
-	Notice    string         `json:"notice,omitempty"`
-	Probe     *Probe         `json:"probe,omitempty"`
+	Diagnosis *DialogDiagnosis `json:"diagnosis,omitempty"`
+	Connected bool             `json:"connected"`
+	Managed   bool             `json:"managed"`
+	Tabs      []Tab            `json:"tabs"`
+	Total     int              `json:"total"`
+	Skipped   map[string]int   `json:"skipped"`
+	Bound     *Pair            `json:"bound,omitempty"`
+	Notice    string           `json:"notice,omitempty"`
+	Probe     *Probe           `json:"probe,omitempty"`
 }
 
 type target struct {

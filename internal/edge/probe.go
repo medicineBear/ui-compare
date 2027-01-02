@@ -46,6 +46,7 @@ type Probe struct {
 
 func (s *session) invalidateProbe() {
 	s.revision++
+	s.state.Diagnosis = nil
 	s.inspected = nil
 	s.grants = nil
 	s.reviewed = nil
