@@ -42,7 +42,7 @@ func (p *livePage) viewport(opts capture.MaskOptions) (*image.NRGBA, capture.Geo
 			return nil, g, nil, err
 		}
 		clip := bounds(g.Clip)
-		img, hits, err := p.stable(opts, clip)
+		img, hits, err := p.stable(opts, clip, nil)
 		if err != nil {
 			return nil, g, nil, err
 		}
@@ -107,22 +107,47 @@ func (el element) bringIntoView() error {
 	}
 }
 
-func (p *livePage) verifyRegion(el element) error {
-	inside, err := p.contains(el)
+// Re-resolve in each original document's isolated world. A selector may
+// move or become ambiguous while the old node stays visible and connected.
+// Compare DOM references there, never CDP object ID strings.
+func (p *livePage) verifyRegion(t *regionTarget) error {
+	if t == nil { // Initial viewport or selection preview, guarded by verifyScope.
+		return nil
+	}
+	inside, err := p.contains(t.element)
 	if err != nil {
 		return err
 	}
 	if !inside {
 		return errDialog
 	}
-	var ok bool
-	if err = el.doc.value(el.id, `function(){return this.isConnected && this.checkVisibility({opacityProperty:true,visibilityProperty:true})}`, &ok); err != nil {
-		return err
+	fn := `function(css,structural){
+		return this.isConnected && (` + capture.Locate + `)(css,structural?[document]:undefined)===this &&
+			this.checkVisibility({opacityProperty:true,visibilityProperty:true})
+	}`
+	el, selector := t.element, t.selector
+	for i := len(t.frames); ; i-- {
+		if err := el.doc.run.check(); err != nil {
+			return err
+		}
+		var same bool
+		if err := el.doc.value(el.id, fn, &same, selector, t.structural); err != nil {
+			return err
+		}
+		if !same {
+			return errLocate
+		}
+		if i == 0 {
+			if el.doc != p.doc {
+				return errFrameChange
+			}
+			return nil
+		}
+		if el.doc.parent == nil {
+			return errFrameChange
+		}
+		el, selector = element{el.doc.parent, el.doc.owner}, t.frames[i-1]
 	}
-	if !ok {
-		return errLocate
-	}
-	return nil
 }
 
 // A local measurement failure may leave a partial report. Session changes,
@@ -141,13 +166,20 @@ func (c *collection) scanRegion(i, index int, t planned, dir string, budget *int
 		return nil, nil, localFailure{errLocate}
 	}
 	page := c.pages[i]
-	if err = c.guard(); err != nil {
+	target := &t.regionTarget
+	guard := func() error {
+		if err := c.guard(); err != nil {
+			return err
+		}
+		return localError(page.verifyRegion(target))
+	}
+	if err = guard(); err != nil {
 		return
 	}
 	if err = t.bringIntoView(); err != nil {
 		return nil, nil, localError(err)
 	}
-	if err = c.guard(); err != nil {
+	if err = guard(); err != nil {
 		return
 	}
 	undo, err := t.doc.ref(t.id, capture.HideOverlayJS)
@@ -173,11 +205,8 @@ func (c *collection) scanRegion(i, index int, t planned, dir string, budget *int
 			if progressErr != nil {
 				return progressErr
 			}
-			if err := c.guard(); err != nil {
+			if err := guard(); err != nil {
 				return err
-			}
-			if err := page.verifyRegion(t.element); err != nil {
-				return localError(err)
 			}
 			if err := t.doc.value(t.id, capture.ScrollJS, nil, x, y); err != nil {
 				return localError(err)
@@ -188,14 +217,14 @@ func (c *collection) scanRegion(i, index int, t planned, dir string, budget *int
 			if progressErr != nil {
 				return capture.Geometry{}, progressErr
 			}
-			if err := page.verifyRegion(t.element); err != nil {
+			if err := page.verifyRegion(target); err != nil {
 				return capture.Geometry{}, localError(err)
 			}
 			g, err := t.measure()
 			return g, localError(err)
 		},
 		Shot: func(ctx context.Context, g capture.Geometry) (*image.NRGBA, error) {
-			img, ids, err := page.stable(c.config.MaskOptions, bounds(g.Clip))
+			img, ids, err := page.stable(c.config.MaskOptions, bounds(g.Clip), target)
 			if err == nil {
 				attempts[round] = append(attempts[round], ids...)
 			}

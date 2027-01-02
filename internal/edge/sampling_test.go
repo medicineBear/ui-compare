@@ -35,11 +35,11 @@ func TestLocalMaskedSampling(t *testing.T) {
 		clip := image.Rect(0, 0, r.env.Width, r.env.Height)
 		err := r.preserve(func() error {
 			page.doc.required = []string{"#missing"}
-			if img, _, err := page.stable(opts, clip); !errors.Is(err, capture.ErrMask) || img != nil {
+			if img, _, err := page.stable(opts, clip, nil); !errors.Is(err, capture.ErrMask) || img != nil {
 				t.Fatal("missing required mask did not stop capture", err)
 			}
 			page.doc.required = nil
-			img, hits, err := page.stable(opts, clip)
+			img, hits, err := page.stable(opts, clip, nil)
 			if err != nil {
 				return err
 			}
@@ -54,7 +54,7 @@ func TestLocalMaskedSampling(t *testing.T) {
 			if err = page.doc.eval("(scrollTo(0,600),true)", new(bool)); err != nil {
 				return err
 			}
-			img, _, err = page.stable(opts, clip)
+			img, _, err = page.stable(opts, clip, nil)
 			if err != nil {
 				return err
 			}

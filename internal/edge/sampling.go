@@ -212,7 +212,7 @@ func samePixels(a, b *image.NRGBA, clip image.Rectangle) bool {
 
 // Stable requires consecutive identical redacted samples with the same mask
 // placement. Raw samples are never returned, persisted or sent to the WebView.
-func (p *livePage) stable(opts capture.MaskOptions, clip image.Rectangle) (*image.NRGBA, []int, error) {
+func (p *livePage) stable(opts capture.MaskOptions, clip image.Rectangle, region *regionTarget) (*image.NRGBA, []int, error) {
 	r := p.doc.run
 	if clip.Empty() || !clip.In(image.Rect(0, 0, r.env.Width, r.env.Height)) {
 		return nil, nil, errors.New("选区超出当前视口")
@@ -238,6 +238,9 @@ func (p *livePage) stable(opts capture.MaskOptions, clip image.Rectangle) (*imag
 		if err != nil {
 			return nil, nil, err
 		}
+		if err := p.verifyRegion(region); err != nil {
+			return nil, nil, localError(err)
+		}
 		if err = r.check(); err != nil {
 			return nil, nil, err
 		}
@@ -251,6 +254,9 @@ func (p *livePage) stable(opts capture.MaskOptions, clip image.Rectangle) (*imag
 		next, err := p.maskPositions(opts)
 		if err != nil {
 			return nil, nil, err
+		}
+		if err := p.verifyRegion(region); err != nil {
+			return nil, nil, localError(err)
 		}
 		if !reflect.DeepEqual(masks, next) {
 			last = nil

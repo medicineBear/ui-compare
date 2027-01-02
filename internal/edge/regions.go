@@ -213,11 +213,12 @@ type discovered struct {
 
 type regionTarget struct {
 	element
-	meta     capture.Candidate
-	insets   [4]int
-	virtual  bool
-	selector string
-	frames   []string
+	meta       capture.Candidate
+	insets     [4]int
+	virtual    bool
+	selector   string
+	frames     []string
+	structural bool // discovery paths start at document, as in liveDoc.locate
 }
 
 type planned struct {
@@ -284,7 +285,7 @@ func (p *livePage) discover() (inventory, error) {
 		}
 		result.frameRows = append(result.frameRows, map[string]any{"frame": d.index, "depth": len(paths[d]), "scrollCandidates": len(data.Regions)})
 		for _, item := range data.Regions {
-			target := regionTarget{insets: item.Insets, virtual: item.Virtual, selector: item.Selector, frames: paths[d],
+			target := regionTarget{insets: item.Insets, virtual: item.Virtual, selector: item.Selector, frames: paths[d], structural: true,
 				meta: capture.Candidate{Kind: item.Kind, Axes: item.Axes, Viewport: item.Viewport, Framed: d.parent != nil,
 					Key: item.Key, Label: item.Label, Role: item.Role, Context: labels[d]}}
 			if !item.Visible {
