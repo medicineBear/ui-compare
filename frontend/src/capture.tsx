@@ -11,7 +11,7 @@ const hints = {
   auto: '优先采集两侧对应的弹窗。均未打开弹窗时采集整页。',
   page: '请先关闭两侧弹窗。整页采集会检查页面内的滚动区域。',
   dialog: '请在两侧打开要对比的弹窗，并关闭其他弹窗。',
-  manual: '请在 Edge 依次点选旧版和新版的弹窗外框。滚轮或 ↑↓ 调整层级，单击选中，Esc 取消。预览后再确认采集。',
+  manual: '请在 Edge 依次点选旧版和新版的弹窗外框。Tab / Shift+Tab 切换层级，单击选中，Esc 取消。预览后再确认采集。',
 }
 const sides = { before: '旧版', after: '新版' }
 export type Scope = keyof typeof scopes

@@ -176,12 +176,22 @@ function fire(type,extra={}){
 }
 const picked=pick('旧版');
 fire('pointermove');
-fire('wheel',{deltaY:-1});
+fire('keydown',{key:'Tab'});
 fire('click');
 assert.equal(picked.status,'picked');
 assert.equal(picked.root,outside);
 picked.dispose();
 assert.ok(removed);
+assert.equal(listeners.size,0);
+created=false;
+const reversed=pick('旧版');
+fire('pointermove');
+fire('keydown',{key:'Tab'});
+fire('keydown',{key:'Tab',shiftKey:true});
+fire('click');
+assert.equal(reversed.status,'picked');
+assert.equal(reversed.root,inner);
+reversed.dispose();
 assert.equal(listeners.size,0);
 created=false;
 const cancelled=pick('新版');

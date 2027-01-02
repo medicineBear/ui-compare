@@ -9,7 +9,7 @@ side => {
   host.style.cssText = 'all:initial!important;display:block!important;position:fixed!important;inset:0!important;margin:0!important;padding:0!important;border:none!important;width:100vw!important;height:100vh!important;max-width:none!important;max-height:none!important;background:transparent!important;pointer-events:auto!important;cursor:crosshair!important;z-index:2147483647!important;overflow:hidden!important';
   box.style.cssText = 'position:fixed;pointer-events:none;outline:3px solid #00d5b8;background:#00d5b81c;box-shadow:0 0 0 9999px #0b213555;display:none';
   hint.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);top:10px;padding:10px 16px;border-radius:8px;background:#113048;color:white;font:15px/1.6 sans-serif;pointer-events:none;width:max-content;max-width:90vw;text-align:center';
-  const instructions = side + ' · 移到弹窗上，滚轮或 ↑↓ 调整层级，单击确认，Esc 取消';
+  const instructions = side + ' · 移到弹窗上，Tab / Shift+Tab 切换层级，单击确认，Esc 取消';
   hint.textContent = instructions;
   const controller = new AbortController();
   let stack = [], index = 0, lastX, lastY, adjusted = false;
@@ -65,11 +65,9 @@ side => {
     if (state.status!=='waiting') return;
     if (e.type==='keydown') {
       if (e.key==='Escape') state.status='cancelled';
-      if (e.key==='ArrowUp') adjust(1);
-      if (e.key==='ArrowDown') adjust(-1);
+      if (e.key==='Tab') adjust(e.shiftKey ? -1 : 1);
     } else if(e.type==='wheel') {
       move(e);
-      adjust(e.deltaY<0 ? 1 : -1);
     } else if(e.type==='pointermove' || e.type==='click') {
       move(e);
       if(e.type==='click' && e.button===0 && stack[index]?.isConnected) {
