@@ -2,7 +2,7 @@
 
 更新于 2027-01-02 · Go 分支 `Yaomou/go-cli-live` · 原版基线 `0418897` · 已核验功能版本 `18a9fdc`
 
-**桌面端已能完成从绑定两张 Edge 标签页到生成报告、复核单侧证据和离线重算的流程。** 命令行 `discover` 与 `capture` 已接入，并在 macOS 本机 Edge 合成页面完成发现、采集、取消、退出码与单侧复用验收；桌面也可导入自定义场景 JSON 并按配置采集；`browser-demo`、`complex-demo` 与桌面自检命令亦已接入。Windows 目标机和真实业务环境尚未验收。双 PDF 比较是新增需求，不计入原版迁移范围；阶段 1 命令行 `pdf` 已接入，桌面离线 PDF 入口留后续阶段。
+**桌面端已能完成从绑定两张 Edge 标签页到生成报告、复核单侧证据和离线重算的流程。** 命令行 `discover` 与 `capture` 已接入，并在 macOS 本机 Edge 合成页面完成发现、采集、取消、退出码与单侧复用验收；桌面也可导入自定义场景 JSON 并按配置采集；`browser-demo`、`complex-demo` 与桌面自检命令亦已接入。Windows 目标机和真实业务环境尚未验收。双 PDF 比较是新增需求，不计入原版迁移范围；命令行 `pdf` 与桌面离线「PDF 对比」均已接入，安全密码输入留后续阶段。
 
 ## 现在可以使用什么
 
@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | 桌面「Edge 标签页」 | 启动专用 Edge 或连接获准的本机实例，按页面身份绑定同名同址标签，逐层探测并确认框架来源 | [连接与探测](../README.md#edge-连接与标签页绑定) · [范围核对](collection.md) |
 | 探测通过后的「采集范围」 | 自动识别、整页、仅当前弹窗、手动点选。支持脱敏预览、单侧重选、确认历史、进度、取消和现场恢复 | [现场采集](live-ui.md) · [遮挡规则](masks.md) · [滚动分块](tiles.md) |
-| 桌面「离线对比」 | 比较两张已脱敏 PNG、重放已脱敏 v1 快照、运行模拟任务，输出覆盖率、可比范围、差异框和报告 | [离线验收](../examples/README.md#go-离线验收) |
+| 桌面「离线对比」 | 比较两张已脱敏 PNG、双 PDF、重放已脱敏 v1 快照、运行模拟任务，输出覆盖率、可比范围、差异框和报告 | [离线验收](../examples/README.md#go-离线验收) |
 | 桌面「手动配对」 | 自动配对有歧义时保留单侧证据，可预览、一对一配对、解除并另存重算结果 | [配对与复核](pairing.md) |
 | 桌面「场景预览」 | 只读查看三个内置场景及 JSON。侧栏「自定义场景」可导入 JSON，仅展示脱敏摘要，确认采集时在已绑定并授权的 Edge 上应用。预览和导入不会访问场景网址，也不产生采集证据 | [场景与基线](../examples/README.md) · [配置兼容](config.md#桌面导入场景文件) |
 | 命令行 | 无参数启动桌面，`demo`、`images`、`pdf`、`replay`、`discover`、`capture` 可运行离线或现场任务 | [命令及退出码](../README.md#命令行入口与退出码) · [双 PDF 对比](offline-pdf.md) · [命令分发](../cli.go) · [现场命令](config.md) |
@@ -31,7 +31,7 @@
 | 命令行发现与采集 | `discover --config` / `capture` / `--auto` / `--cdp-port` 交互登录、逐轮授权、取消和退出码（0/1/2/130）实跑通过。只发现不写截图，成功只写发现文件、配置和进度 | [TestLocalCLIDiscover](../cli_live_test.go) · [TestLocalCLICapture](../cli_capture_test.go) · [现场命令](config.md) |
 | 跨进程高分屏框架 | 有界面独立配置下，跨站 iframe 发现后按导出配置或 `--auto` 回采均返回 0，区域和视口分别检出 900 个变化像素。子框架 CSS 像素边界取整不回退尺寸保护 | [TestLocalCLICrossFrame](../cli_cross_test.go) |
 | 受管取消与登录重选 | CDP 通信中 Ctrl+C 返回 130，仅退出本次自启实例、保留用户数据并可在同目录重开。原标签仍有可见密码框时先拦截，再逐个置前确认已登录新页，拒绝或歧义不自动采集 | [TestLocalCLIBusyCancel](../cli_cross_test.go) · [TestLocalCLIPasswordRelogin](../cli_password_test.go) · [TestLocalConfiguredPasswordAlternates](../internal/edge/configured_review_test.go) |
-| 双 PDF 对比（命令行阶段 1） | 仓库合成 PDF 夹具覆盖文字/矢量、图片/SMask、透明、旋转、多页、内嵌子集日文字体、非内嵌中文/日文字体、Helvetica/Times 标准字体确定性差异、损坏、加密、取消、超限与输出隔离；验证退出码 0/2/1/130、missing page 单侧证据、失败/取消清理和元数据 | [pdfrender 测试](../internal/pdfrender/pdfrender_test.go) · [comparison 集成测试](../internal/comparison/pdf_test.go) · [CLI 测试](../cli_pdf_test.go) · [说明](offline-pdf.md) |
+| 双 PDF 对比（桌面离线与命令行） | 仓库合成 PDF 夹具覆盖文字/矢量、图片/SMask、透明、旋转、多页、内嵌子集日文字体、非内嵌中文/日文字体、Helvetica/Times 标准字体确定性差异、损坏、加密、取消、超限与输出隔离；验证退出码 0/2/1/130、missing page 单侧证据、失败/取消清理、元数据、桌面 PDF 模式校验/DPI/选框过滤与前端交互逻辑 | [pdfrender 测试](../internal/pdfrender/pdfrender_test.go) · [comparison 集成测试](../internal/comparison/pdf_test.go) · [CLI 测试](../cli_pdf_test.go) · [离线桌面测试](../offline_test.go) · [前端离线测试](../frontend/tests/offline.test.tsx) · [说明](offline-pdf.md) |
 
 在已安装 Edge 且允许本机调试的开发机上，先执行常规检查，再按需复验浏览器流程。默认 Go 测试会跳过需要真实 Edge 的用例。
 
