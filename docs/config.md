@@ -8,7 +8,7 @@
 | `rule.For("before")`、`rule.For("after")` | 取得旧版或新版实际使用的框架路径、选择器、固定边界与虚拟滚动标志 |
 | `cfg.DialogSelectors()` | 按旧版、新版顺序返回两个弹窗选择器 |
 | `capture.SameTarget(actual, expected)` | 登录后复核当前地址与配置入口 |
-| [`Manager.Capture`](../internal/edge/collect.go) 和 [`CaptureOptions.Config`](../internal/edge/plan.go) | 将已解析配置与已授权的双标签、探测复核凭据、输出目录和阈值一起传入。配置提供范围和遮挡，`Auto: true` 才强制替换已有区域及待确认项 |
+| [`Manager.Capture` 和 `CaptureOptions.Config`](../internal/edge/collect.go) | 将已解析配置与已授权的双标签、探测复核凭据、输出目录和阈值一起传入。[应用配置](../internal/edge/plan.go)时使用指定的范围和遮挡，`Auto: true` 才强制替换已有区域及待确认项 |
 | `cfg.ExportAuto(dir)` | 在已有任务目录中新建 `scene.auto.local.json`，拒绝覆盖同名文件 |
 
 ## 手写配置
@@ -21,6 +21,7 @@
 - `scope` 默认 `auto`，亦可选 `page` 或 `dialog`。`dialogSelector` 支持共用一个 CSS 选择器，也可以用 `before` 和 `after` 分别指定。
 - 省略 `regions` 表示自动发现。手写 `"regions": []` 且无待确认项时只采集视口。每个区域的 `selector` 指向滚动容器，`frames` 按从外到内的顺序列出 iframe 选择器，`insets` 依次填写左、上、右、下四个非负整数，单位为 CSS 像素。虚拟列表可设 `virtual` 为 `true`。两侧单独指定的字段会覆盖共享值，包括 `false`、空框架路径和全零边界。
 - 区域、框架、状态和遮挡用标准 CSS。普通选择器在文档和各开放 Shadow DOM 中分别查询，合计须唯一。跨根时可写 `#panel >> css=.grid` 逐层进入，不能用普通后代组合符跨越根。封闭根和 Playwright 专用选择器语法不在支持范围内。弹窗选择器仅查主文档。
+- 采集区域及其分块时，逐层复核每个 iframe 宿主和滚动容器。每个选择器必须仍唯一命中计划中的原节点，手工绑定和待确认的单侧项也遵守此规则。即使原节点仍可见，选择器改指其他节点或出现重复也会停止该侧该区采集。失效区域不进入比较，保留其余有效证据。见[分块验收](tiles.md#合成回归)。
 - `state` 指定业务状态文字锚点，`masks` 列出必须唯一定位的遮挡锚点。两者均支持两侧单独定位。采样期间复查状态节点、文字和相关框架定位。状态或遮挡所需的框架路径失效、出现歧义或指向另一框架时中止。状态检查不会自动遮挡文字。时间、日期及自定义规则见[遮挡说明](masks.md)。
 - `maxTiles` 和 `timeout` 为正整数，默认值和上限分别是每轮每区 100 块、每任务 600 秒。
 

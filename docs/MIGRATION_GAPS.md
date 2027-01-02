@@ -8,7 +8,7 @@
 
 | 编号 | 旧版证据 | Go 基线证据与实际差异 | 等效性与迁移依赖 | 最小验收样例 |
 | --- | --- | --- | --- | --- |
-| 1.7、11.6–7 | `__main__.py`、`browser.read_config/run_edge`、`tests/test_discovery.py` | `internal/capture/config*.go` 能读手写及自动文件，`internal/edge/collect.go` 有 Config 和 Auto。`cli.go` 无文件执行链 | 部分。接 `discover --config FILE` 和 `capture FILE [--auto]`，复用绑定、授权和退出码 | 同一文件省略 regions、传 []、指定两侧区域，分别发现、仅视口、按配置采集。显式 --auto 替代既有区域 |
+| 1.7、11.6–7 | `__main__.py`、`browser.read_config/run_edge`、`tests/test_discovery.py` | `internal/capture/config*.go` 能读手写及自动文件，`internal/edge/collect.go` 有 Config 和 Auto。`cli.go` 无文件执行链 | 部分。接 `discover --config FILE`、`discover --demo` 和 `capture FILE [--auto]`，文件模式支持 `--cdp-port`，演示禁用该参数。复用绑定、授权和退出码 | 同一文件省略 regions、传 []、指定两侧区域，分别发现、仅视口、按配置采集。显式 --auto 替代既有区域 |
 | 1.6–7、4.1–3 | `capture/dialog.py:bind`、`capture/discovery.py:discover` 导出实际 page/dialog | `internal/edge/plan.go:discover` 未固化 auto，重用时可能改变范围。`config_export.go` 另会清空非结构选择器 | 部分。以已核对的两侧范围导出，保留敏感规则补填要求 | 自动发现弹窗后关窗重用，应拒绝切到主页面。手选配置缺两侧选择器应拒绝 |
 | 1.7、3.2、5.2、6.5 | `capture/targets.py:locate/state` 使用 Playwright 定位并复查；`browser.py:collect` 处理 pending | `internal/edge/regions.go` 对普通选择器只查当前根，状态只复查旧节点的连接和文字。省略 regions 且遗留 pending/异常时 `plan.go` 会重新发现并替换 | 部分。核对开放 Shadow DOM 唯一性、动态状态锚点、bindings 和未消费项 | 在开放根放状态文字，采集中使定位失去唯一性。R001→R002 后检查其余单侧证据 |
 | 2.1–3、2.7、11.6–7 | `browser.py:attach/run_edge`、`capture/session.py:prepare`、`tests/test_session.py` | `internal/edge/manager.go`、`session.go` 桌面同一上下文双标签，可接本机实例。无 CLI 双持久配置隔离、人工登录后复用新标签或按确认重开未到达侧 | 部分。依赖独立会话、路由复核、人工确认。外部实例只绑定和断开 | 一侧回首页，另一侧弹出目标页。核对追加参数、重复值和哈希，外接模式不导航 |
@@ -23,7 +23,7 @@
 
 | 编号 | 旧版证据 | Go 基线证据与实际差异 | 等效性与迁移依赖 | 最小验收样例 |
 | --- | --- | --- | --- | --- |
-| 3.1–5、6.1–6、8.8、11.6 | `capture/discovery.py:inspect_page/discover`、`tests/test_discovery.py` | `internal/edge/plan.go:saveDiscovery` 在正式自动采集内写简表，缺独立只发现导出、受阻框架清单、候选内容尺寸和定位关联。探测界面可查看部分结构 | 配对策略基本等效，产物部分。需脱敏框架索引、几何、授权状态和异常计数 | 隐藏、未授权及静态框架各一，歧义两项。只发现无截图，有待确认返回 2 |
+| 3.1–5、6.1–6、8.8、11.6 | `capture/discovery.py:inspect_page/discover` 对未授权框架记录 `blocked`，跳过内容读取，见 `tests/test_discovery.py` | `internal/edge/plan.go:saveDiscovery` 在正式自动采集内写简表，未授权的可见框架会阻止截图。探测界面可查看部分结构，缺独立只发现导出、受阻框架清单、候选内容尺寸和定位关联 | 配对策略基本等效，产物部分。需脱敏框架索引、几何、授权状态和异常计数 | 隐藏、未授权及静态框架各一，歧义两项。只发现无截图，有待确认返回 2 |
 | 6.7–10、8.5、8.8 | `c8a7aa4`、`fd0dc61`、`capture/tiles.py:save_diagnostics`、`tests/test_integrity.py` | `internal/edge/collect.go` 写分区分轮 JSON，未按侧汇总 capture-diagnostics.json 或中止时的 errors.json。`internal/comparison/report.html` 展示 attempts 原始 JSON，未标出 selectedAttempt | 三轮与去重等效，诊断部分。需从快照和已保存轮次汇总 | 第 1 轮漂移、第 2 轮成功，重放核查采用轮、gutter 和冲突。中断保留已完成记录 |
 | 7.1–8、10.1–4 | `__main__.py:images`、`comparison/compare.py:changes`、`tests/test_compare.py` | `internal/comparison/files.go` 透明 PNG 合成白底，旧版直接取 RGB。`diff.go` 八邻域与旧 OpenCV 外轮廓或无依赖时单框可能不同 | 比较核心等效，像素输入和框数有意差异。保留透明隐私保护 | 透明底隐藏 RGB、空心方框中独立点、501 个碎片，分别核对变化数、框及阈值 |
 | 4.9、8.2、8.6、9.8 | `5de118a`、`ui/window.py`、`core.py:run_path`、`tests/test_workbench.py` | `offline.go`、`capture.go`、`internal/comparison/files.go:newRun` 可选父目录、随机新建及手动打开报告。缺目录记忆、恢复默认、运行命名、打开目录和可选自动打开报告 | 部分。需本机偏好、跨平台目录名校验和原证据保护 | 重启检查父目录、重名和 Windows 保留名拒绝、另存后打开新目录 |
