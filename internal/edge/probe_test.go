@@ -53,11 +53,13 @@ type fakeProbe struct {
 	childWorlds, childReads, version atomic.Int32
 	change, pause                    atomic.Bool
 	started, resume                  chan struct{}
+	noChild                          bool
+	displays                         map[string]Display
 }
 
 func (p *fakeProbe) tree(sid, address string) frameTree {
 	root := frameTree{Frame: frame{ID: sid, URL: address, LoaderID: "doc", SecurityOrigin: "https://same.test"}}
-	if sid == "session-A" {
+	if sid == "session-A" && !p.noChild {
 		root.ChildFrames = []frameTree{{Frame: frame{
 			ID: "child", ParentID: sid, URL: "https://extra.test/private?secret=value",
 			LoaderID: fmt.Sprint(p.version.Load()), SecurityOrigin: "https://extra.test",
@@ -77,8 +79,14 @@ func (p *fakeProbe) evaluate(sid string, world int) summary {
 	if sid == "session-B" && p.change.Load() {
 		p.version.Add(1)
 	}
-	s := summary{Ready: true, Display: Display{Width: 800, Height: 600, DPR: 1, Scale: 1}}
-	if sid == "session-A" && world == 1 {
+	d := Display{Width: 800, Height: 600, DPR: 1, Scale: 1}
+	if p.displays != nil {
+		if v, ok := p.displays[sid]; ok {
+			d = v
+		}
+	}
+	s := summary{Ready: true, Display: d}
+	if sid == "session-A" && world == 1 && !p.noChild {
 		s.Hosts = 1
 	}
 	return s

@@ -19,12 +19,19 @@ export type DialogDiagnosis = {
   at: number
   mismatch?: string
 }
+export type TabStats = {
+  recovered: number
+  opened: number
+  closed: number
+  navigated: number
+}
 export type EdgeState = {
   connected: boolean
   managed: boolean
   total: number
   tabs: Tab[]
   skipped: Record<string, number>
+  stats?: TabStats
   bound?: Pair
   probe?: Probe
   diagnosis?: DialogDiagnosis
@@ -111,6 +118,7 @@ export function TabList({ state, pair, select, busy, run, cancelProbe }: {
   cancelProbe?: () => void
 }) {
   const { tabs, bound, probe } = state
+  const stats = state.stats ?? { recovered: 0, opened: 0, closed: 0, navigated: 0 }
   const ready = pair.before && pair.after && pair.before !== pair.after
   return <>
     <div className="actions edge-tools">
@@ -141,7 +149,8 @@ export function TabList({ state, pair, select, busy, run, cancelProbe }: {
     </table> : <p className="no-tabs">请在专用 Edge 中打开两个 HTTP(S) 业务页面并完成登录。</p>}
     <details className="diagnostic">
       <summary>标签页诊断</summary>
-      <p>专用上下文共 {state.total} 个普通标签页，可选 {tabs.length} 个。编号按首次识别顺序分配。</p>
+      <p>专用上下文共 {state.total} 个普通标签页，事件补回 {stats.recovered} 个，可选 {tabs.length} 个。编号按首次识别顺序分配。</p>
+      <p>本次连接累计识别 {stats.opened} 个，关闭 {stats.closed} 个，主页面跳转 {stats.navigated} 次。</p>
       {Object.entries(state.skipped).map(([reason, count]) => <p key={reason}>{reason}　{count} 个</p>)}
     </details>
     <div className={probe ? 'selection has-probe' : 'selection'}>

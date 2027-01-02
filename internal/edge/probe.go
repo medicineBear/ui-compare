@@ -139,7 +139,7 @@ func (s *session) probe(ctx, task context.Context, req Request) error {
 	s.grants = run.extra
 	if run.pending {
 		result.Token = rand.Text()
-	} else if err := result.ready(); err != nil {
+	} else if err := s.recheckDisplay(ctx, task, result); err != nil {
 		result.Blocked = err.Error()
 	} else {
 		result.Review = rand.Text()

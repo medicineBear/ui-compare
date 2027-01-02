@@ -166,6 +166,7 @@ func TestRejectUnsafeEndpoints(t *testing.T) {
 type fakeBrowser struct {
 	probe        *fakeProbe
 	diagnosis    func(string) any
+	display      func(string) Display
 	pageVersion  atomic.Int32
 	failSecond   atomic.Bool
 	closed       atomic.Bool
@@ -216,6 +217,8 @@ func (f *fakeBrowser) serve(w http.ResponseWriter, r *http.Request) {
 				msg["error"] = map[string]any{"message": address}
 			}
 		case "Page.enable":
+		case "Target.setDiscoverTargets":
+		case "Target.activateTarget":
 		case "Page.getFrameTree":
 			if f.probe != nil {
 				result["frameTree"] = f.probe.tree(call.SessionID, address)
@@ -237,7 +240,9 @@ func (f *fakeBrowser) serve(w http.ResponseWriter, r *http.Request) {
 			result["result"] = map[string]any{"value": host{HasSrc: true}}
 		case "Runtime.releaseObject":
 		case "Runtime.evaluate":
-			if f.diagnosis != nil {
+			if call.Params.Expression == displayJS && f.display != nil {
+				result["result"] = map[string]any{"value": f.display(call.SessionID)}
+			} else if f.diagnosis != nil {
 				result["result"] = map[string]any{"value": f.diagnosis(call.SessionID)}
 			} else {
 				result["result"] = map[string]any{"value": f.probe.evaluate(call.SessionID, call.Params.ContextID)}

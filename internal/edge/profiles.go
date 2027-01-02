@@ -120,6 +120,7 @@ func launchPair(parent context.Context, headless bool) (*Manager, error) {
 		s := m.active
 		s.profiles = &profilePair{after: browser}
 		s.sessions = map[string]*protocol{}
+		s.scopes[browser.scope] = true
 		p.onEvent = s.observe
 	}
 	return m, nil

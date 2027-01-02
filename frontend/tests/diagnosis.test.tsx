@@ -28,6 +28,16 @@ test('绑定后显示弹窗诊断入口，未绑定不显示', () => {
   assert.doesNotMatch(working, /弹窗诊断/)
 })
 
+test('标签诊断显示累计识别、关闭、跳转与事件补回统计', () => {
+  const props = { pair, select: () => {}, run: () => {}, busy: false }
+  const withStats = { ...state, stats: { recovered: 1, opened: 5, closed: 2, navigated: 3 } }
+  const html = renderToStaticMarkup(<TabList state={withStats} {...props}/>)
+  for (const text of ['事件补回 1 个', '累计识别 5 个', '关闭 2 个', '主页面跳转 3 次']) {
+    assert.ok(html.includes(text), text)
+  }
+  assert.doesNotMatch(html, /<script|href=/)
+})
+
 test('诊断只显示数量、依据、尺寸、框架数和标题存在布尔值', () => {
   const html = renderToStaticMarkup(<DiagnosisPanel diagnosis={diagnosis} busy={false} manual={() => {}} close={() => {}}/>)
   for (const text of ['弹窗诊断完成', '旧版 · 主文档', '新版 · 主文档', '识别到 6 个弹窗', '未识别到标准弹窗',

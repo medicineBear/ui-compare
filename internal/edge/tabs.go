@@ -31,9 +31,62 @@ type State struct {
 	Tabs      []Tab            `json:"tabs"`
 	Total     int              `json:"total"`
 	Skipped   map[string]int   `json:"skipped"`
+	Stats     TabStats         `json:"stats"`
 	Bound     *Pair            `json:"bound,omitempty"`
 	Notice    string           `json:"notice,omitempty"`
 	Probe     *Probe           `json:"probe,omitempty"`
+}
+
+// TabStats mirrors the legacy TabMonitor.counts summary without exposing any
+// address, business title or CDP identity. Recovered is the CDP equivalent of
+// the Playwright event backfill: page targets observed via target events that
+// the current enumeration snapshot has not yet included (normally zero).
+type TabStats struct {
+	Recovered int `json:"recovered"`
+	Opened    int `json:"opened"`
+	Closed    int `json:"closed"`
+	Navigated int `json:"navigated"`
+}
+
+// tabMonitor tracks ordinary page targets across one connection. Opened and
+// closed are counted from the authoritative Target.getTargets enumeration, and
+// the live set is fed by target events for the recovered (backfill) count.
+type tabMonitor struct {
+	opened, closed, navigated int
+	seen                      map[string]bool // page target IDs ever identified
+	gone                      map[string]bool // page target IDs already counted closed
+	live                      map[string]bool // event-created pages not yet enumerated
+	listed                    map[string]bool // page target IDs in the last enumeration snapshot
+}
+
+func (m *tabMonitor) note(id string) {
+	if m.seen == nil {
+		m.seen = map[string]bool{}
+	}
+	if m.seen[id] {
+		return
+	}
+	m.seen[id] = true
+	m.opened++
+}
+
+func (m *tabMonitor) destroyed(id string) {
+	if m.seen[id] && !m.gone[id] {
+		if m.gone == nil {
+			m.gone = map[string]bool{}
+		}
+		m.gone[id] = true
+		m.closed++
+	}
+	delete(m.live, id)
+}
+
+func (m *tabMonitor) created(id string) {
+	m.note(id)
+	if m.live == nil {
+		m.live = map[string]bool{}
+	}
+	m.live[id] = true
 }
 
 type target struct {
@@ -108,6 +161,7 @@ func (s *session) list(targets []target) {
 	tabs := []Tab{}
 	skipped := map[string]int{}
 	total := 0
+	current := map[string]bool{}
 	for _, t := range targets {
 		if t.Type == "iframe" && t.BrowserContextID == s.scope && t.TargetID != "" && t.ParentFrameID != "" {
 			remote[t.ParentFrameID] = append(remote[t.ParentFrameID], t.TargetID)
@@ -116,6 +170,8 @@ func (s *session) list(targets []target) {
 			continue
 		}
 		total++
+		current[t.TargetID] = true
+		s.monitor.note(t.TargetID)
 		host, reason := origin(t.URL)
 		if reason != "" {
 			skipped[reason]++
@@ -127,6 +183,9 @@ func (s *session) list(targets []target) {
 			p = page{targetID: t.TargetID, tab: Tab{Number: s.sequence}}
 		}
 		if p.address != t.URL {
+			if ok {
+				s.monitor.navigated++
+			}
 			p.address = t.URL
 			p.tab.Key = rand.Text()
 		}
@@ -137,6 +196,19 @@ func (s *session) list(targets []target) {
 	}
 	slices.SortFunc(tabs, func(a, b Tab) int { return a.Number - b.Number })
 	s.pages = next
+	// Pages that dropped out of the enumeration since the last refresh closed.
+	for id := range s.monitor.listed {
+		if !current[id] {
+			s.monitor.destroyed(id)
+		}
+	}
+	s.monitor.listed = current
+	recovered := 0
+	for id := range s.monitor.live {
+		if !current[id] {
+			recovered++
+		}
+	}
 	for _, ids := range remote {
 		slices.Sort(ids)
 	}
@@ -148,6 +220,7 @@ func (s *session) list(targets []target) {
 	}
 	s.remote = remote
 	s.state.Tabs, s.state.Total, s.state.Skipped = tabs, total, skipped
+	s.state.Stats = TabStats{Recovered: recovered, Opened: s.monitor.opened, Closed: s.monitor.closed, Navigated: s.monitor.navigated}
 }
 
 func (s *session) selected(key string) (page, error) {

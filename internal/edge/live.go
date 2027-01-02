@@ -41,6 +41,74 @@ func (p *Probe) ready() error {
 	return nil
 }
 
+// display reads the committed main document's viewport, DPR, zoom, language and
+// theme in its read-only isolated world, without relying on the last scan.
+func (s *session) display(ctx context.Context, d *document) (Display, error) {
+	tree, err := s.tree(ctx, d.sessionID)
+	if err != nil {
+		return Display{}, err
+	}
+	f := tree.Frame
+	if f.ID == "" || f.LoaderID == "" || f.UnreachableURL != "" || f.URL+f.URLFragment != d.address {
+		return Display{}, errChanged
+	}
+	if d.frameID != "" && (d.frameID != f.ID || d.loaderID != f.LoaderID) {
+		return Display{}, errChanged
+	}
+	world, err := s.isolated(ctx, d.sessionID, f)
+	if err != nil {
+		return Display{}, err
+	}
+	var env Display
+	if err := s.evaluate(ctx, d.sessionID, world, displayJS, &env); err != nil {
+		return Display{}, err
+	}
+	return env, nil
+}
+
+func waitDisplay(ctx context.Context, delay time.Duration) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(delay):
+		return nil
+	}
+}
+
+// recheckDisplay mirrors the legacy preflight bring-to-front retry. A
+// between-sides display mismatch may be a background tab retaining its old
+// viewport; focus each bound page once, wait briefly, and re-measure. If the
+// values recover, the probe carries the corrected displays; otherwise the
+// original errDisplay is returned unchanged.
+func (s *session) recheckDisplay(ctx, task context.Context, p *Probe) error {
+	err := p.ready()
+	if err == nil || err != errDisplay {
+		return err
+	}
+	before, after := p.Before.Display, p.After.Display
+	if before == nil || after == nil || *before == *after {
+		return errDisplay
+	}
+	for i := range s.bound {
+		if err := s.activate(ctx, s.bound[i].targetID); err != nil {
+			return err
+		}
+		if err := waitDisplay(task, 180*time.Millisecond); err != nil {
+			return err
+		}
+		env, err := s.display(ctx, &s.bound[i])
+		if err != nil {
+			return err
+		}
+		if i == 0 {
+			p.Before.Display = &env
+		} else {
+			p.After.Display = &env
+		}
+	}
+	return p.ready()
+}
+
 func (r *scan) identities() map[frame]string {
 	keys := make(map[frame]string, len(r.frames))
 	for _, f := range r.frames {
@@ -164,7 +232,7 @@ func (s *session) live(ctx, task context.Context, access Access, fn func(*liveRu
 	if err = r.inspect(current); err != nil {
 		return err
 	}
-	if err = current.ready(); err != nil {
+	if err = s.recheckDisplay(ctx, task, current); err != nil {
 		return err
 	}
 	if !maps.Equal(s.reviewed, r.identities()) {

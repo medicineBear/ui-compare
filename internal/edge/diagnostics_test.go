@@ -2,6 +2,9 @@ package edge
 
 import (
 	"encoding/json"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -80,5 +83,126 @@ func TestSaveAbortRecords(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir2, "before", "capture-diagnostics.json")); !os.IsNotExist(err) {
 		t.Fatal("unexpected capture-diagnostics.json for clean abort")
+	}
+}
+
+func statsTab(id, url string) target {
+	return target{TargetID: id, Type: "page", BrowserContextID: "dedicated", Title: "订单", URL: url}
+}
+
+func TestTabMonitorStats(t *testing.T) {
+	s := &session{scope: "dedicated", scopes: map[string]bool{"dedicated": true}}
+	const url = "https://orders.test/list"
+	a, b, c := statsTab("A", url), statsTab("B", url), statsTab("C", url)
+
+	check := func(want TabStats) {
+		t.Helper()
+		if got := s.state.Stats; got != want {
+			t.Fatalf("stats = %#v, want %#v", got, want)
+		}
+	}
+
+	s.list([]target{a, b})
+	if s.state.Total != 2 {
+		t.Fatalf("total = %d", s.state.Total)
+	}
+	check(TabStats{Opened: 2})
+
+	s.list([]target{a, b, c})
+	check(TabStats{Opened: 3})
+
+	// Closing a page that was previously enumerated increments the closed count.
+	s.list([]target{a, b})
+	check(TabStats{Opened: 3, Closed: 1})
+
+	// A same-title page navigating to a new address counts one navigation.
+	b2 := statsTab("B", url+"?page=2")
+	s.list([]target{a, b2})
+	check(TabStats{Opened: 3, Closed: 1, Navigated: 1})
+
+	// Re-enumerating the same address is not a navigation (reloads are detected
+	// through the loader identity, not the address).
+	s.list([]target{a, b2})
+	check(TabStats{Opened: 3, Closed: 1, Navigated: 1})
+
+	// A page seen only through a target event, before the next enumeration,
+	// counts as event backfill.
+	s.observe("", "Target.targetCreated", json.RawMessage(`{"targetInfo":{"targetId":"D","type":"page","browserContextId":"dedicated"}}`))
+	s.list([]target{a, b2})
+	check(TabStats{Recovered: 1, Opened: 4, Closed: 1, Navigated: 1})
+
+	// Destroying that event-only page clears the backfill and counts a close.
+	s.observe("", "Target.targetDestroyed", json.RawMessage(`{"targetId":"D"}`))
+	s.list([]target{a, b2})
+	check(TabStats{Opened: 4, Closed: 2, Navigated: 1})
+
+	// The stats serialize to exactly the four counters: no address, title or
+	// CDP identity rides along.
+	data, _ := json.Marshal(s.state.Stats)
+	if string(data) != `{"recovered":0,"opened":4,"closed":2,"navigated":1}` {
+		t.Fatalf("unexpected stats json %s", data)
+	}
+}
+
+func recheckManager(t *testing.T, before, after Display, display func(string) Display) (*Manager, Request) {
+	t.Helper()
+	f := &fakeBrowser{
+		probe:   &fakeProbe{noChild: true, displays: map[string]Display{"session-A": before, "session-B": after}},
+		display: display,
+	}
+	server := httptest.NewServer(http.HandlerFunc(f.serve))
+	t.Cleanup(server.Close)
+	m := New()
+	t.Cleanup(m.Shutdown)
+	st, err := m.Do(t.Context(), "connect", Request{Confirmed: true, Port: server.Listener.Addr().(*net.TCPAddr).Port})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := Request{Pair: Pair{st.Tabs[0].Key, st.Tabs[1].Key}}
+	if _, err = m.Do(t.Context(), "bind", req); err != nil {
+		t.Fatal(err)
+	}
+	return m, req
+}
+
+func TestRecheckDisplayRecovers(t *testing.T) {
+	base := Display{Width: 800, Height: 600, DPR: 1, Scale: 1}
+	stale := Display{Width: 1024, Height: 600, DPR: 1, Scale: 1}
+	// The summary reports the background tab's stale viewport, but re-measuring
+	// after focusing returns the shared foreground viewport.
+	m, req := recheckManager(t, base, stale, func(string) Display { return base })
+	st, err := m.Do(t.Context(), "probe", req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Probe == nil || st.Probe.Blocked != "" || st.Probe.Review == "" {
+		t.Fatalf("transient display mismatch not recovered: %#v", st.Probe)
+	}
+	if st.Probe.Before.Display == nil || st.Probe.After.Display == nil ||
+		*st.Probe.Before.Display != *st.Probe.After.Display || *st.Probe.Before.Display != base {
+		t.Fatalf("recovered display wrong: before %#v after %#v", st.Probe.Before.Display, st.Probe.After.Display)
+	}
+}
+
+func TestRecheckDisplayPersists(t *testing.T) {
+	base := Display{Width: 800, Height: 600, DPR: 1, Scale: 1}
+	stale := Display{Width: 1024, Height: 600, DPR: 1, Scale: 1}
+	// The stale viewport survives focusing, so the probe stays blocked with the
+	// original display message.
+	m, req := recheckManager(t, base, stale, func(sid string) Display {
+		if sid == "session-B" {
+			return stale
+		}
+		return base
+	})
+	st, err := m.Do(t.Context(), "probe", req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Probe == nil || st.Probe.Blocked == "" || st.Probe.Review != "" {
+		t.Fatalf("persistent display mismatch not blocked: %#v", st.Probe)
+	}
+	if st.Probe.Blocked != errDisplay.Error() {
+		t.Fatalf("blocked message %q, want %q", st.Probe.Blocked, errDisplay.Error())
 	}
 }

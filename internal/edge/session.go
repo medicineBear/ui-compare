@@ -10,6 +10,7 @@ type session struct {
 	*protocol
 	profiles  *profilePair
 	scope     string
+	scopes    map[string]bool
 	state     State
 	sequence  int
 	pages     map[string]page
@@ -21,6 +22,7 @@ type session struct {
 	reviewed  map[frame]string
 	selection *Preview
 	revision  uint64
+	monitor   tabMonitor
 }
 
 type document struct {
@@ -35,8 +37,16 @@ func start(ctx context.Context, p *protocol, managed bool) (*session, error) {
 	if err := p.call(ctx, "", "Target.getBrowserContexts", nil, &scopes); err != nil || scopes.DefaultBrowserContextID == "" {
 		return nil, errors.New("无法确认 Edge 默认窗口范围，请检查浏览器版本和策略")
 	}
-	s := &session{protocol: p, scope: scopes.DefaultBrowserContextID, state: State{Connected: true, Managed: managed}}
+	s := &session{
+		protocol: p,
+		scope:    scopes.DefaultBrowserContextID,
+		scopes:   map[string]bool{scopes.DefaultBrowserContextID: true},
+		state:    State{Connected: true, Managed: managed},
+	}
 	p.onEvent = s.observe
+	// Target discovery feeds the tab diagnostics (opened/closed/backfill).
+	// It is advisory: a browser that rejects it still enumerates on refresh.
+	_ = p.call(ctx, "", "Target.setDiscoverTargets", map[string]bool{"discover": true}, nil)
 	if err := s.refresh(ctx); err != nil {
 		return nil, err
 	}
@@ -46,6 +56,20 @@ func start(ctx context.Context, p *protocol, managed bool) (*session, error) {
 // Only monitor the two documents the operator explicitly bound. A subframe
 // changing is not a top-level navigation. A same-URL reload is.
 func (s *session) observe(sessionID, method string, params json.RawMessage) {
+	// Target lifecycle feeds the tab diagnostics before any binding exists.
+	switch method {
+	case "Target.targetCreated":
+		var v struct{ TargetInfo target }
+		if json.Unmarshal(params, &v) == nil && v.TargetInfo.Type == "page" && v.TargetInfo.Subtype == "" &&
+			v.TargetInfo.BrowserContextID != "" && s.scopes[v.TargetInfo.BrowserContextID] && v.TargetInfo.TargetID != "" {
+			s.monitor.created(v.TargetInfo.TargetID)
+		}
+	case "Target.targetDestroyed":
+		var v struct{ TargetID string }
+		if json.Unmarshal(params, &v) == nil && v.TargetID != "" {
+			s.monitor.destroyed(v.TargetID)
+		}
+	}
 	if len(s.bound) == 0 {
 		return
 	}
