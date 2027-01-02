@@ -95,9 +95,15 @@ func newOffline() *offline {
 	}
 	o.pick = func(field string) (string, error) {
 		dir := field == "source" || field == "output"
-		dialog := application.Get().Dialog.OpenFile().SetTitle(pickTitles[field]).
+		title := pickTitles[field]
+		if field == "scene" {
+			title = "选择场景配置文件"
+		}
+		dialog := application.Get().Dialog.OpenFile().SetTitle(title).
 			CanChooseFiles(!dir).CanChooseDirectories(dir).CanCreateDirectories(field == "output")
-		if !dir {
+		if field == "scene" {
+			dialog.AddFilter("JSON", "*.json")
+		} else if !dir {
 			dialog.AddFilter("PNG", "*.png")
 		} else if o.folders != nil {
 			if path := o.state.Paths["output"]; path != "" {

@@ -2,6 +2,7 @@ package edge
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"ui-compare/internal/capture"
+	"ui-compare/internal/comparison"
 )
 
 // Only localPair supplies the addresses. No URL from a scenario is opened.
@@ -201,5 +203,30 @@ func TestLocalConfigDiscoveredScope(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestLocalConfiguredCancelRestores(t *testing.T) {
+	m, access := localPair(t, func(w http.ResponseWriter, req *http.Request, _ string) {
+		w.Write([]byte(`<!doctype html><title>` + req.URL.Path[1:] + `</title><style>
+		.grid{overflow:auto;width:210px;height:90px}.grid div{height:225px}
+		</style><section class="grid" aria-label="private-label"><div>private-value</div></section>`))
+	})
+	cfg := localConfig(t, m, `"scope":"page","regions":[{"key":"Configured","selector":".grid"}]`)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	cancelled, err := m.Capture(ctx, CaptureOptions{Access: access, Config: cfg, Output: t.TempDir()}, func(p comparison.Progress) {
+		if strings.Contains(p.Stage, "分块 2") {
+			cancel()
+		}
+	})
+	if err == nil || cancelled == nil || cancelled.Status != "cancelled" || cancelled.Verdict != "unknown" {
+		t.Fatalf("expected cancelled configured capture: %v", err)
+	}
+	var restored bool
+	if err := m.withLive(t.Context(), access, time.Minute, func(l *liveRun) error {
+		return l.pages[0].doc.eval("document.querySelector('.grid').scrollTop===0 && !document.adoptedStyleSheets.length", &restored)
+	}); err != nil || !restored {
+		t.Fatal("configured capture did not restore scroll and styles", err)
 	}
 }

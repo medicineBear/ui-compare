@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ProbeResult, type Probe } from './probe'
 import { captureAccess, CaptureWorkspace, useCapture, type Scope } from './capture'
+import type { SceneImport } from './scene'
 
 type Tab = { key: string, number: number, title: string, origin: string }
 type Pair = { before: string, after: string }
@@ -213,7 +214,7 @@ export function DiagnosisPanel({ diagnosis, busy, manual, close }: {
   </section>
 }
 
-export function Edge() {
+export function Edge({ imported }: { imported?: SceneImport } = {}) {
   const [state, setState] = useState<EdgeState>()
   const [pair, select] = useState<Pair>(empty)
   const [busy, setBusy] = useState('')
@@ -227,6 +228,12 @@ export function Edge() {
   const locked = !!busy || capture.busy || running || preview
   const diagnosis = state?.diagnosis
   const showDiagnosis = !!diagnosis && diagnosis.at !== dismissed
+  const syncImport = imported?.sync
+
+  useEffect(() => {
+    // A confirmed capture consumes the staged file config on the server.
+    if (capture.task?.running) syncImport?.(capture.task.import)
+  }, [capture.task?.running, capture.task?.import, syncImport])
 
   function apply(next: EdgeState) {
     select(prev => reconcile(prev, next, !!state?.bound))
@@ -292,7 +299,7 @@ export function Edge() {
     {capture.task && <CaptureWorkspace task={capture.task} busy={capture.busy || !!busy} change={capture.change}
       checking={!state && !failed} access={failed || busy ? undefined : captureAccess(state)}
       scope={scope ?? capture.task.scope ?? 'auto'} onScope={setScope}
-      diagnosis={showDiagnosis ? diagnosis : undefined}/>}
+      diagnosis={showDiagnosis ? diagnosis : undefined} sceneImport={imported}/>}
     {capture.error && <p role="alert" className="warning">{capture.error}
       <button disabled={capture.busy} onClick={() => capture.change()}>刷新任务状态</button></p>}
   </>

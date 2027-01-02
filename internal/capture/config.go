@@ -308,6 +308,9 @@ func ParseConfig(data []byte) (*Config, error) {
 	for i, r := range raw.Masks {
 		rule, err := r.resolve()
 		if err != nil {
+			if errors.Is(err, errConfigSelector) {
+				return nil, maskError(fmt.Sprintf("请检查并补填 masks 中第 %d 个强制遮挡锚点（两侧选择器无效）", i+1))
+			}
 			return nil, maskError(fmt.Sprintf("请检查并补填 masks 中第 %d 个强制遮挡锚点", i+1))
 		}
 		c.Masks = append(c.Masks, rule)

@@ -3,6 +3,7 @@ import type { DialogDiagnosis, EdgeState } from './edge'
 import { defaultMasks, MaskSettings, type MaskOptions } from './masks'
 import { Outcome } from './offline'
 import { OutputSettings, useOutputDraft, type OutputAction, type OutputState } from './output'
+import { ImportedScene, type ImportSummary, type SceneImport } from './scene'
 import './capture.css'
 
 const scopes = { auto: '自动识别', page: '整页', dialog: '仅当前弹窗', manual: '手动点选' }
@@ -45,6 +46,7 @@ export type CaptureState = OutputState & {
   preview?: Preview
   error?: string
   result?: Parameters<typeof Outcome>[0]['result']
+  import?: ImportSummary
 }
 
 type Action = OutputAction | 'run' | 'repick' | 'confirm' | 'discard' | 'cancel' | 'open'
@@ -63,6 +65,13 @@ export function captureInput(access: Access | undefined, draft: Draft) {
   if (!access || !draft.confirmed || !validThreshold(draft.threshold)) return
   return { ...access, confirmed: true, scope: draft.scope, threshold: +draft.threshold,
     ignoreTime: draft.masks.ignoreTime, defaultMasks: !!draft.masks.defaultMasks, valueMasks: draft.masks.valueMasks }
+}
+
+// Imported files carry scope and mask settings from the validated Config.
+// Only the desktop-owned threshold and output fields are sent separately.
+export function captureImportInput(access: Access | undefined, revision: number | undefined, draft: Draft) {
+  if (!access || !draft.confirmed || !validThreshold(draft.threshold) || !revision) return
+  return { ...access, confirmed: true, threshold: +draft.threshold, importRevision: revision }
 }
 
 async function request(action?: Action, body = {}): Promise<CaptureState> {
@@ -166,9 +175,9 @@ function PreviewCheck({ preview, current, checking, busy, change }: {
   </div>
 }
 
-export function CaptureWorkspace({ task, access, busy, checking, change, scope: controlledScope, onScope, diagnosis }: {
+export function CaptureWorkspace({ task, access, busy, checking, change, scope: controlledScope, onScope, diagnosis, sceneImport }: {
   task: CaptureState, access?: Access, busy: boolean, checking?: boolean, change: Change,
-  scope?: Scope, onScope?: (scope: Scope) => void, diagnosis?: DialogDiagnosis
+  scope?: Scope, onScope?: (scope: Scope) => void, diagnosis?: DialogDiagnosis, sceneImport?: SceneImport
 }) {
   const [ownScope, setOwnScope] = useState<Scope>(task.scope || 'auto')
   const scope = controlledScope ?? ownScope
@@ -181,7 +190,10 @@ export function CaptureWorkspace({ task, access, busy, checking, change, scope: 
   const [review, setReview] = useState('')
   const settings = useOutputDraft()
   const confirmed = !!access && access.review === review
-  const input = captureInput(access, { scope, threshold, masks, confirmed })
+  const imported = sceneImport?.scene
+  const input = imported
+    ? captureImportInput(access, imported.revision, { scope, threshold, masks, confirmed })
+    : captureInput(access, { scope, threshold, masks, confirmed })
   const valid = validThreshold(threshold)
   const { running, preview, result } = task
   if (running) return <div className="capture-progress">
@@ -202,7 +214,23 @@ export function CaptureWorkspace({ task, access, busy, checking, change, scope: 
     {preview ? <PreviewCheck key={preview.revision} preview={preview} current={!!access && preview.review === access.review}
       checking={checking} busy={busy} change={change}/> : <>
       <div className="capture-settings">
-        {access && <>
+        {imported && !access && <>
+          <ImportedScene {...sceneImport!} showPick={false}/>
+          <p role="status" className="hint">请先完成连接、绑定、页面探测和来源授权，并确认两侧显示环境一致后再采集导入的场景。</p>
+        </>}
+        {access && imported && <>
+          <ImportedScene {...sceneImport!} showPick={false}/>
+          <p className="hint">按导入配置执行采集范围、状态、区域、弹窗定位和遮挡；下方差异阈值与保存位置仍可调整。</p>
+          <div className="option">
+            <label htmlFor="capture-threshold">差异阈值</label>
+            <div className="threshold">
+              <input type="number" id="capture-threshold" min={0} max={255} disabled={busy} value={threshold}
+                aria-invalid={!valid} onChange={e => setThreshold(e.target.value)}/>
+              <span className={valid ? '' : 'warning'}>{valid ? '任一 RGB 通道差值超过此值时计为变化' : '请输入 0 到 255 之间的整数'}</span>
+            </div>
+          </div>
+        </>}
+        {access && !imported && <>
           <div className="actions capture-scope">
             <h2>采集范围</h2>
             <div className="switch" role="group" aria-label="采集范围">
@@ -225,7 +253,9 @@ export function CaptureWorkspace({ task, access, busy, checking, change, scope: 
         </>}
         <OutputSettings task={task} output={task.output} disabled={busy} change={change} settings={settings}/>
         {access && <>
-          <p className="hint">默认不自动遮挡输入控件和隐私元素，可在遮挡设置中开启。可见密码框或验证码输入框仍会阻止采集；其他业务文字可能保存在本机报告中。采集会自动滚动并尝试恢复位置。</p>
+          <p className="hint">{imported
+            ? '导入配置将按其中的默认遮挡开关、时间模式、自定义规则和强制锚点执行；可见密码框或验证码输入框始终阻止采集。采集会自动滚动并尝试恢复位置。'
+            : '默认不自动遮挡输入控件和隐私元素，可在遮挡设置中开启。可见密码框或验证码输入框仍会阻止采集；其他业务文字可能保存在本机报告中。采集会自动滚动并尝试恢复位置。'}</p>
           <div className="actions capture-actions">
             <label><input type="checkbox" disabled={busy} checked={confirmed}
               onChange={e => setReview(e.target.checked ? access.review : '')}/>

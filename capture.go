@@ -19,10 +19,15 @@ import (
 // the Edge command stream. The WebView supplies only a single directory name.
 type liveTasks struct {
 	*offline
-	manager *edge.Manager
-	opts    edge.CaptureOptions
-	preview *edge.Preview
-	seen    map[string]bool
+	manager   *edge.Manager
+	opts      edge.CaptureOptions
+	preview   *edge.Preview
+	seen      map[string]bool
+	importRev uint64
+	importCfg *capture.Config
+	imported  *importSummary
+	// captureFn is an internal test seam; production always uses the manager.
+	captureFn func(context.Context, edge.CaptureOptions, func(comparison.Progress)) (*comparison.Result, error)
 }
 
 func newLiveTasks(m *edge.Manager, folders *reportFolders) *liveTasks {
@@ -42,14 +47,23 @@ type liveState struct {
 	Result      *summary            `json:"result,omitempty"`
 	Error       string              `json:"error,omitempty"`
 	Preview     *edge.Preview       `json:"preview,omitempty"`
+	Import      *importSummary      `json:"import,omitempty"`
+}
+
+// importSummary never contains private configuration fields. The validated
+// Config stays in memory until capture confirms and consumes it.
+type importSummary struct {
+	Revision uint64 `json:"revision"`
+	capture.ConfigSummary
 }
 
 type startCapture struct {
 	edge.Access
-	RunName   string `json:"runName"`
-	AutoOpen  bool   `json:"autoOpen"`
-	Scope     string `json:"scope"`
-	Threshold *int   `json:"threshold"`
+	RunName        string `json:"runName"`
+	AutoOpen       bool   `json:"autoOpen"`
+	Scope          string `json:"scope"`
+	Threshold      *int   `json:"threshold"`
+	ImportRevision uint64 `json:"importRevision,omitempty"`
 	capture.MaskOptions
 }
 type previewAction struct {
@@ -99,6 +113,8 @@ func (c *liveTasks) serve(w http.ResponseWriter, r *http.Request) {
 			payload = &start
 		case "confirm", "discard", "repick":
 			payload = &choice
+		case "import", "clearimport":
+			payload = &empty
 		case "output", "default", "folder", "open", "cancel":
 			payload = &empty
 		default:
@@ -119,7 +135,7 @@ func (c *liveTasks) serve(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "采集任务正忙", http.StatusConflict)
 		return
 	}
-	if choice != nil && (c.preview == nil || choice.Revision != c.preview.Revision) || c.preview != nil && (action == "run" || action == "output" || action == "default") {
+	if choice != nil && (c.preview == nil || choice.Revision != c.preview.Revision) || c.preview != nil && (action == "run" || action == "output" || action == "default" || action == "import") {
 		http.Error(w, "请刷新并核对当前选区", http.StatusConflict)
 		return
 	}
@@ -132,6 +148,13 @@ func (c *liveTasks) serve(w http.ResponseWriter, r *http.Request) {
 		if !c.reportAction(w, action) {
 			return
 		}
+	case "import":
+		if !c.importScene(w) {
+			return
+		}
+	case "clearimport":
+		c.importCfg, c.imported = nil, nil
+		c.importRev++
 	case "run":
 		if err := c.run(start); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
@@ -172,36 +195,95 @@ func (c *liveTasks) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(liveState{Scope: s.Mode, Output: s.Paths["output"], Threshold: s.Threshold, Running: s.Running,
-		Progress: s.Progress, Error: s.Error, Result: s.Result, Preview: c.preview, outputState: s.outputState, Destination: destination})
+		Progress: s.Progress, Error: s.Error, Result: s.Result, Preview: c.preview, Import: c.imported,
+		outputState: s.outputState, Destination: destination})
+}
+
+func (c *liveTasks) importScene(w http.ResponseWriter) bool {
+	c.picking = true
+	c.mu.Unlock()
+	path, err := c.pick("scene")
+	c.mu.Lock()
+	c.picking = false
+	if err != nil || c.closing {
+		http.Error(w, "无法打开场景文件选择窗口", http.StatusConflict)
+		return false
+	}
+	if path == "" {
+		return true
+	}
+	cfg, err := capture.ReadConfig(path)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return false
+	}
+	summary, err := cfg.Summary()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return false
+	}
+	c.importRev++
+	c.importCfg = cfg
+	c.imported = &importSummary{Revision: c.importRev, ConfigSummary: summary}
+	return true
 }
 
 func (c *liveTasks) run(req *startCapture) error {
 	if req.Before == "" || req.After == "" || req.Before == req.After || req.Review == "" || !req.Confirmed {
-		return errors.New("请先核对绑定、探测和采集权限")
+		return errors.New("请先完成绑定和页面探测，并核对采集权限")
 	}
-	switch req.Scope {
-	case "auto", "page", "dialog", "manual":
-	default:
-		return errors.New("采集范围无效")
+	imported, err := c.importedConfig(req)
+	if err != nil {
+		return err
 	}
 	output := c.state.Paths["output"]
 	if output == "" || req.Threshold == nil || *req.Threshold < 0 || *req.Threshold > 255 {
 		return errors.New("请检查保存目录和差异阈值")
 	}
-	if req.IgnoreTime == "" || req.ValueMasks.Rules == nil {
-		return errors.New("请检查遮挡设置")
-	}
-	masks, err := req.MaskOptions.Normalize()
-	if err != nil {
-		return err
+	var masks capture.MaskOptions
+	if imported == nil {
+		switch req.Scope {
+		case "auto", "page", "dialog", "manual":
+		default:
+			return errors.New("采集范围无效")
+		}
+		if req.IgnoreTime == "" || req.ValueMasks.Rules == nil {
+			return errors.New("请检查遮挡设置")
+		}
+		if masks, err = req.MaskOptions.Normalize(); err != nil {
+			return err
+		}
 	}
 	folder, err := c.runFolder(req.RunName)
 	if err != nil {
 		return err
 	}
 	c.autoOpen = req.AutoOpen
+	if imported != nil {
+		// The validated file config owns scope, masks, state, regions and
+		// dialog selectors. Consume it atomically before the worker starts so
+		// a cancelled or finished capture cannot reuse stale input.
+		c.importCfg, c.imported = nil, nil
+		c.importRev++
+		c.work(edge.CaptureOptions{Access: req.Access, Threshold: *req.Threshold, Output: output, Folder: folder, Config: imported}, "")
+		return nil
+	}
+	// Any accepted capture replaces the staged import, including a built-in
+	// capture after a discarded or superseded UI selection.
+	c.importCfg, c.imported = nil, nil
+	c.importRev++
 	c.work(edge.CaptureOptions{Access: req.Access, MaskOptions: masks, Threshold: *req.Threshold, Scope: req.Scope, Output: output, Folder: folder}, "")
 	return nil
+}
+
+func (c *liveTasks) importedConfig(req *startCapture) (*capture.Config, error) {
+	if req.ImportRevision == 0 {
+		return nil, nil
+	}
+	if c.importCfg == nil || req.ImportRevision != c.importRev {
+		return nil, errors.New("导入的场景已变更或已取消，请重新导入")
+	}
+	return c.importCfg, nil
 }
 
 func (c *liveTasks) work(opts edge.CaptureOptions, side string) {
@@ -224,6 +306,8 @@ func (c *liveTasks) work(opts edge.CaptureOptions, side string) {
 			if err != nil {
 				preview = old
 			}
+		} else if c.captureFn != nil {
+			result, err = c.captureFn(ctx, opts, notify)
 		} else {
 			result, err = c.manager.Capture(ctx, opts, notify)
 		}

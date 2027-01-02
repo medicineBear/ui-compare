@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Offline } from './offline'
 import { Edge } from './edge'
 import { Pairing } from './pairing'
+import { ImportedScene, useImportedScene } from './scene'
 
 type Target = { frames?: string[], selector?: string }
 type Region = Target & {
@@ -89,6 +90,7 @@ export function App({ list }: { list: Scenario[] }) {
   const [data, select] = useState(list.find(s => s.scenario === 'orders-001') ?? list[0])
   const [json, setJSON] = useState(false)
   const [view, setView] = useState<'preview' | 'edge' | 'offline' | 'pairing'>('preview')
+  const imported = useImportedScene()
   return <>
     <aside>
       <div className="brand"><Mark/>UI Compare</div>
@@ -114,14 +116,16 @@ export function App({ list }: { list: Scenario[] }) {
         </button>
         <h2>内置场景</h2>
         {list.map(s => <button key={s.scenario} aria-current={view === 'preview' && s === data ? 'page' : undefined}
-            onClick={() => { setView('preview'); select(s) }}>
+            onClick={() => { void imported.clear(); setView('preview'); select(s) }}>
           <strong>{titles[s.scenario] ?? s.scenario}</strong>
           <code>{s.scenario}</code>
         </button>)}
+        <h2>自定义场景</h2>
+        <ImportedScene {...imported}/>
       </nav>
       <footer>本地处理，不上传文件<br/>不会访问样例中的网址</footer>
     </aside>
-    {view === 'edge' ? <main className="edge"><Edge/></main> :
+    {view === 'edge' ? <main className="edge"><Edge imported={imported}/></main> :
       view === 'pairing' ? <main className="pairing"><Pairing/></main> :
       view === 'offline' ? <main className="offline"><Offline/></main> : <main>
       <header>
