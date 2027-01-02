@@ -5,7 +5,7 @@
 ## 入口和边界
 
 - `main.go` 创建 Wails v3 窗口并分发内嵌资源。Windows 启动失败提示在 `error_windows.go`。仅使用系统 WebView2，保持单文件分发。
-- `scenarios.go` 只读提供明确列入嵌入清单的三个示例。新增样例时同步修改清单、校验和测试。不得用通配符把个人配置或业务证据打包。
+- `scenarios.go` 的 `GET /api/scenarios` 仅返回空数组以兼容旧前端和自检，不提供内置演示场景。CLI 演示仅嵌入清单中明确列出的 `examples/demo.json`；不得用通配符把个人配置或业务证据打包。
 - `cli.go` 与 `offline.go` 共用 `internal/comparison/` 的离线引擎。`frontend/src/offline.tsx` 负责图片、快照和模拟任务。桌面文件路径由原生选框提供，重放仅接收已脱敏的 v1 任务，保留原证据。
 - `edge.go` 为 `frontend/src/edge.tsx` 提供限定操作，`internal/edge/` 管理专用 Edge、本机 CDP 与双标签绑定。外部实例只断开连接。调试端点、页面完整地址和 CDP 标识不得传给前端。真实 Edge 自测见 `examples/README.md`。
 - `frontend/src/main.tsx` 负责加载与失败提示，`preview.tsx` 负责场景和显示模式，`styles.css` 负责界面。前端使用 React、TypeScript、Vite 和 pnpm。依赖变更同步更新 pnpm 锁文件。

@@ -33,4 +33,4 @@
 | 2.1、11.8–9 | `ui/window.py` 打开演示页、`workbench.py:execute`、`__main__.py`、`tests/test_orders.py` | `internal/fixtures/`、`internal/edge/demo*.go` 有合成页、登录、导出和评分测试。无桌面一键演示及 browser-demo、complex-demo 命令 | 部分。需隔离演示、--headless、--auto、--preview、--match-only、--login、--dialog、--ignore-time 及评分产物 | 双层框架变化 800 px。订单主页面 7 对、两侧各 3 项待确认，弹窗 2 对。查 login.json、matching.html 和华东仓第 7 行 |
 | 1.1、11.10 | `desktop.py`、`packaging_win/entry.py`、`build-windows.cmd`、`tests/test_windows_entry.py` | `main.go`、`error_windows.go`、`build-windows.cmd` 有构建前回归和启动错误提示，无 desktop --self-test 及成品自检链 | 部分。改验 Wails/WebView2、资源和合成报告，无须移植 Qt DLL 检测 | Windows x64 打包后不访问业务站，验证窗口、资源、标签状态和合成报告 |
 
-**扩展边界**　1.2–1.5 的 Go 内置场景预览独立于证据。旧桌面 `workbench.py:prepare` 直接从所选页面构造场景，`ui/window.py` 没有任选场景文件入口。独立桌面文件导入可另议。5.12 图内识别和 10.8 双 PDF 对比也不计旧版迁移欠项。真实企业登录、Windows 目标机和复杂订单完整像素验收属于验证工作，不能用模拟通过代替。
+**扩展边界**　1.2–1.5 的 Go 配置文件预设预览、规则查看与参数说明独立于证据。旧桌面 `workbench.py:prepare` 直接从所选页面构造场景，`ui/window.py` 没有任选配置文件入口；Go 桌面配置文件导入已接通。5.12 图内识别和 10.8 双 PDF 对比也不计旧版迁移欠项。真实企业登录、Windows 目标机和复杂订单完整像素验收属于验证工作，不能用模拟通过代替。

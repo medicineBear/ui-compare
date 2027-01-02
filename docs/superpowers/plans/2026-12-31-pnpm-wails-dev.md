@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** 让 `go` 分支前端改用 pnpm 和 Vite，并在根目录成功运行 `wails3 dev`，同时保持现有三场景预览和 `/api/scenarios`。
+**Goal:** 让 `go` 分支前端改用 pnpm 和 Vite，并在根目录成功运行 `wails3 dev`，同时保持现有 `/api/scenarios` 兼容接口（现已返回空列表）。
 
 **Architecture:** 前端用 pnpm 锁定依赖，Vite 负责开发和生产构建。Go 继续用自定义处理器提供 `GET /api/scenarios`，其余请求交给 Wails 资源服务；开发构建不带 `production` 标签，以便转到 Vite。只加入桌面 `wails3 dev` 需要的 Taskfile、plist 和图标，不引入官方模板的移动端或安装包流程。
 
@@ -107,7 +107,7 @@ func TestEmbeddedAssets(t *testing.T) {
 	}{
 		{"GET", script[1], 200, "/api/scenarios"},
 		{"GET", style[1], 200, ".sides"},
-		{"GET", "/api/scenarios", 200, "edge-nested-frame"},
+		{"GET", "/api/scenarios", 200, "[]"},
 		{"POST", "/api/scenarios", 405, ""},
 		{"GET", "/examples/scene.json", 404, ""},
 		{"GET", "/examples/orders/after.html", 404, ""},
@@ -330,7 +330,7 @@ func TestDevProxyKeepsScenarioAPI(t *testing.T) {
 
 	api := httptest.NewRecorder()
 	handler.ServeHTTP(api, httptest.NewRequest(http.MethodGet, "/api/scenarios", nil))
-	if api.Code != 200 || !strings.Contains(api.Body.String(), "edge-nested-frame") {
+	if api.Code != 200 || !strings.Contains(api.Body.String(), "[]") {
 		t.Fatalf("GET /api/scenarios: status=%d body=%s", api.Code, api.Body.String())
 	}
 	if strings.Contains(api.Body.String(), "vite-dev:") {
@@ -842,7 +842,7 @@ Run:
 go run .
 ```
 
-Expected: 进程启动并打印 Wails 平台信息。若能观察窗口，确认三个场景可切换；若不能做桌面自动化，记录为未覆盖，不得写成窗口验收通过。验证后结束进程。
+Expected: 进程启动并打印 Wails 平台信息。若能观察窗口，确认配置文件区可打开；若不能做桌面自动化，记录为未覆盖，不得写成窗口验收通过。验证后结束进程。
 
 - [x] **Step 3: 再次运行 `wails3 dev`**
 
@@ -870,4 +870,4 @@ Expected: 读取 `build/config.yml`，Vite 使用 9245 端口。能观察时再�
 - `wails3 build DEV=true` 成功，开发构建未带 `production` 标签。`wails3 dev` 已读取 `build/config.yml`，Vite 在 `127.0.0.1:9245` 就绪，日志出现 `Connected to frontend dev server!`。验证进程随后被中止。
 - `go run .` 打印了 Wails v3.2.0 与 macOS 平台信息，随后验证进程被中止。
 - macOS 交叉编译生成 `bin/UICompare.exe`，大小 10,361,856 字节。交叉编译不等于目标机验收。
-- 未覆盖：窗口内三个场景点击切换、开发模式热更新观察、`build-windows.cmd` 实机执行、目标 Windows 机 WebView2 启动与缩放。不得把本次编译或开发服务器连通写成窗口验收通过。
+- 未覆盖：窗口内配置文件区切换、开发模式热更新观察、`build-windows.cmd` 实机执行、目标 Windows 机 WebView2 启动与缩放。不得把本次编译或开发服务器连通写成窗口验收通过。

@@ -2,7 +2,7 @@
 
 更新于 2027-01-02 · Go 分支 `Yaomou/go-cli-live` · 原版基线 `0418897` · 已核验功能版本 `18a9fdc`
 
-**桌面端已能完成从绑定两张 Edge 标签页到生成报告、复核单侧证据和离线重算的流程。** 命令行 `discover` 与 `capture` 已接入，并在 macOS 本机 Edge 合成页面完成发现、采集、取消、退出码与单侧复用验收；桌面也可导入自定义场景 JSON 并按配置采集；`browser-demo`、`complex-demo` 与桌面自检命令亦已接入。Windows 目标机和真实业务环境尚未验收。双 PDF 比较是新增需求，不计入原版迁移范围；命令行 `pdf` 与桌面离线「PDF 对比」均已接入，安全密码输入留后续阶段。
+**桌面端已能完成从绑定两张 Edge 标签页到生成报告、复核单侧证据和离线重算的流程。** 命令行 `discover` 与 `capture` 已接入，并在 macOS 本机 Edge 合成页面完成发现、采集、取消、退出码与单侧复用验收；桌面也可导入配置文件 JSON，查看脱敏摘要与参数说明，并按配置采集；`browser-demo`、`complex-demo` 与桌面自检命令亦已接入。Windows 目标机和真实业务环境尚未验收。双 PDF 比较是新增需求，不计入原版迁移范围；命令行 `pdf` 与桌面离线「PDF 对比」均已接入，安全密码输入留后续阶段。
 
 ## 现在可以使用什么
 
@@ -12,7 +12,7 @@
 | 探测通过后的「采集范围」 | 自动识别、整页、仅当前弹窗、手动点选。支持脱敏预览、单侧重选、确认历史、进度、取消和现场恢复 | [现场采集](live-ui.md) · [遮挡规则](masks.md) · [滚动分块](tiles.md) |
 | 桌面「离线对比」 | 比较两张已脱敏 PNG、双 PDF、重放已脱敏 v1 快照、运行模拟任务，输出覆盖率、可比范围、差异框和报告 | [离线验收](../examples/README.md#go-离线验收) |
 | 桌面「手动配对」 | 自动配对有歧义时保留单侧证据，可预览、一对一配对、解除并另存重算结果 | [配对与复核](pairing.md) |
-| 桌面「场景预览」 | 只读查看三个内置场景及 JSON。侧栏「自定义场景」可导入 JSON，仅展示脱敏摘要，确认采集时在已绑定并授权的 Edge 上应用。预览和导入不会访问场景网址，也不产生采集证据 | [场景与基线](../examples/README.md) · [配置兼容](config.md#桌面导入场景文件) |
+| 桌面「配置文件」 | 默认显示配置文件区与参数说明；可导入 JSON，仅展示脱敏摘要和规则摘要，支持切换与清除，确认采集时在已绑定并授权的 Edge 上应用。预设预览和导入不会访问配置中的网址，也不产生采集证据 | [配置示例](../examples/README.md) · [配置兼容](config.md#桌面导入配置文件) |
 | 命令行 | 无参数启动桌面，`demo`、`images`、`pdf`、`replay`、`discover`、`capture` 可运行离线或现场任务 | [命令及退出码](../README.md#命令行入口与退出码) · [双 PDF 对比](offline-pdf.md) · [命令分发](../cli.go) · [现场命令](config.md) |
 | Go 接口与测试 | 可读取、校验原版配置并导出脱敏配置。现场自动发现会生成 `scene.auto.local.json` 和脱敏 `discovery.json`。合成订单、模拟登录和配对评分可通过测试运行 | [配置兼容](config.md) · [合成演示](fixtures.md) |
 
@@ -26,7 +26,7 @@
 | 两层 iframe 表格 | 2440 × 1900 画布完整覆盖，冻结列 40 px、表头 100 px，拼接冲突为 0。变化 800 像素，差异框为 `[140, 610, 40, 20]`。关闭 Edge 后重放一致 | [TestLocalCaptureAndReplay](../internal/edge/collect_test.go) |
 | 订单主页面与登录后弹窗 | 主页面每侧 10 个滚动区域，正确配对 7 对，每侧 3 项待确认。弹窗旧版 3 层、新版 4 层框架，正确配对 2 对，无待确认项。此项验证发现与配对 | [TestLocalDemo](../internal/edge/demo_test.go) |
 | 遮挡、取消与手动选区 | 强制遮挡锚点缺失时未写出截图。取消后恢复滚动和样式。合成页面模拟点选、Esc、单侧重选，验证过期预览拒绝和确认历史 | [采集保护测试](../internal/edge/collect_test.go) · [手动选区测试](../internal/edge/selection_test.go) |
-| 桌面接口 | 通过桌面请求处理器完成进度查询、点选取消、整页采集、场景文件导入应用与清理及报告路径核对。系统选框和打开报告使用模拟回调 | [TestLocalDesktopCapture](../capture_test.go) · [TestLocalDesktopSceneImport](../scene_import_test.go) |
+| 桌面接口 | 通过桌面请求处理器完成进度查询、点选取消、整页采集、配置文件导入应用与清理及报告路径核对。系统选框和打开报告使用模拟回调 | [TestLocalDesktopCapture](../capture_test.go) · [TestLocalDesktopSceneImport](../scene_import_test.go) |
 | 构建产物 | macOS arm64 应用构建及本地临时签名校验通过，链接器提示部分对象的 macOS 版本高于最低目标版本。Windows x64 GUI 单文件交叉编译成功，13,357,056 字节 | [构建说明](../README.md#windows-x64-单文件构建) · [Windows 脚本](../build-windows.cmd) |
 | 命令行发现与采集 | `discover --config` / `capture` / `--auto` / `--cdp-port` 交互登录、逐轮授权、取消和退出码（0/1/2/130）实跑通过。只发现不写截图，成功只写发现文件、配置和进度 | [TestLocalCLIDiscover](../cli_live_test.go) · [TestLocalCLICapture](../cli_capture_test.go) · [现场命令](config.md) |
 | 跨进程高分屏框架 | 有界面独立配置下，跨站 iframe 发现后按导出配置或 `--auto` 回采均返回 0，区域和视口分别检出 900 个变化像素。子框架 CSS 像素边界取整不回退尺寸保护 | [TestLocalCLICrossFrame](../cli_cross_test.go) |
@@ -46,7 +46,7 @@ UI_COMPARE_EDGE=1 go test -count=1 -race -tags production -timeout 12m ./...
 
 | 项目 | 当前缺口 | 可用于验收的结果 |
 | --- | --- | --- |
-| 配置驱动的发现与采集 | `discover`、`capture` 与桌面导入场景文件已接入。区域改指（滚动时把类别加给其他区域）与弹窗实际范围固化由场景组修复，需联验后复跑 | 只发现时不写截图，正式采集复核来源、业务状态和遮挡。区域改指与 `a59c956` 弹窗范围修复联验后再核对 `--auto`、取消及退出码 |
+| 配置驱动的发现与采集 | `discover`、`capture` 与桌面导入配置文件已接入。区域改指（滚动时把类别加给其他区域）与弹窗实际范围固化由场景组修复，需联验后复跑 | 只发现时不写截图，正式采集复核来源、业务状态和遮挡。区域改指与 `a59c956` 弹窗范围修复联验后再核对 `--auto`、取消及退出码 |
 | 演示与桌面自检 | `browser-demo`、`complex-demo`、`desktop --self-test` 已接入并在 macOS 合成页面验证；复杂订单的逐像素结果见下一行 | 可从命令行复现嵌套表格、登录、弹窗、仅配对及离线预览场景，并记录自检方案 |
 | 复杂订单像素验收 | 现有配对评分未覆盖整套订单页面和弹窗的逐像素结果 | 复核华东仓表格 644 × 278、固定列 108 px、表头 30 px，交叉区 3240 像素只计一次。确认弹窗采集排除背景卡片 |
 | Windows 构建与目标机 | 尚未在 Windows 执行 `build-windows.cmd` 或验证系统 WebView2 | 运行发行包，核对启动、原生选框、显示缩放、滚动条、点选、取消恢复、报告打开和退出；另在 Windows 11 实机复验双 PDF 渲染和非内嵌 CJK 限制 |
@@ -58,7 +58,7 @@ UI_COMPARE_EDGE=1 go test -count=1 -race -tags production -timeout 12m ./...
 
 | 阶段 | 提交与内容 |
 | --- | --- |
-| 工程与前端 | `004486a` 独立 Go + Wails v3 工程及场景预览 · `6c7129d` pnpm、Vite 和开发环境 · [技术栈](tech-stack.md) |
+| 工程与前端 | `004486a` 独立 Go + Wails v3 工程及配置文件区与预设预览 · `6c7129d` pnpm、Vite 和开发环境 · [技术栈](tech-stack.md) |
 | 离线引擎 | `9b64345` 图片比较、快照重放、报告和离线命令 |
 | Edge 连接与探测 | `9f8343b` 专用实例和标签绑定 · `4be2269` 框架识别与逐次来源确认 |
 | 采集准备 | `548e91a` 共用 v1 证据和报告引擎 · `78c1108` 自动配对 · `8b9a5d3` 采集前复核身份、授权及显示环境 |

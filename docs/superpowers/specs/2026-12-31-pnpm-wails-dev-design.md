@@ -2,9 +2,9 @@
 
 ## 本次交付
 
-在现有 `go` 分支预览工程上，把前端包管理改为 pnpm，把前端构建改为 Vite，并补齐 `wails3 dev` 所需的桌面工程配置。开发者应能在含 `go.mod` 的根目录运行 `wails3 dev`，打开当前三个内置场景的预览窗口，并在修改前端后看到热更新。
+在现有 `go` 分支预览工程上，把前端包管理改为 pnpm，把前端构建改为 Vite，并补齐 `wails3 dev` 所需的桌面工程配置。开发者应能在含 `go.mod` 的根目录运行 `wails3 dev`，打开配置文件区的预设预览窗口，并在修改前端后看到热更新（内置演示场景已移除）。
 
-本次不迁移 Edge 采集、像素比较或报告，不改变三个场景的界面含义，也不把预览结果当成采集证据。未经明确要求不提交或推送。
+本次不迁移 Edge 采集、像素比较或报告，不改变配置文件区与预设预览的界面含义，也不把预览结果当成采集证据。未经明确要求不提交或推送。
 
 ## 背景与约束
 
@@ -108,9 +108,9 @@ Windows 交叉编译说明中的 Go 命令可以保留，但必须先有 pnpm �
 ## 验收
 
 1. 在干净的前端依赖状态下，用 pnpm 冻结锁文件安装成功，仓库中不再保留 `package-lock.json`。
-2. `pnpm --dir frontend test`、`pnpm --dir frontend build`、`node tests/probe.cjs`、`go test -count=1 -tags production ./...`、`go vet ./...` 和 `git diff --check` 通过。生产资源测试在前端构建后读取 `frontend/dist/index.html`，解析其中的入口脚本和样式 URL，再请求这些 URL；同时确认三个场景接口、拒绝写入和未嵌入示例文件。旧的 `/app.js`、`/app.css` 不再作为通过条件。
+2. `pnpm --dir frontend test`、`pnpm --dir frontend build`、`node tests/probe.cjs`、`go test -count=1 -tags production ./...`、`go vet ./...` 和 `git diff --check` 通过。生产资源测试在前端构建后读取 `frontend/dist/index.html`，解析其中的入口脚本和样式 URL，再请求这些 URL；同时确认场景接口返回空列表、拒绝写入和未嵌入示例文件。旧的 `/app.js`、`/app.css` 不再作为通过条件。
 3. 增加不带 `production` 标签的 Go 测试：在设置 `FRONTEND_DEVSERVER_URL` 指向测试用前端服务时，`GET /api/scenarios` 仍返回内嵌场景 JSON，非接口路径转到该测试服务。该测试用于证明开发代理不会吞掉场景接口。
-4. 根目录执行 `wails3 dev` 不再因缺少 `build/config.yml` 失败。窗口标题为 `UI Compare`，能切换「自动发现」「嵌套框架」「订单表格」。选择订单表格后，旧版应有一层框架，新版应有两层。切换 JSON 可查看完整样例字段。选择自动发现后不应保留上一场景的选择器。
+4. 根目录执行 `wails3 dev` 不再因缺少 `build/config.yml` 失败。窗口标题为 `UI Compare`，默认打开「配置文件」区并显示参数说明；不再提供内置演示场景。
 5. 开发模式下修改预览文案或样式后，窗口无需手动重新执行完整生产构建即可看到更新。修改 Go 代码后应用会重建。
 6. 前端构建完成后，`go run .` 仍能打开同一预览。Windows 构建机在具备 pnpm 时，`build-windows.cmd` 能完成前端构建和测试。交叉编译不等于目标机验收。
 7. 目标 Windows 机仍需单独验证 WebView2、启动、场景切换、缩放和退出。本阶段若无法做桌面自动化，第 4、5、6 条中的窗口和热更新观察应记录为未覆盖，不得把编译成功或仅通过第 2、3 条写成窗口验收或热更新通过。

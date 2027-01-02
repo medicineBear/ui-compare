@@ -1,6 +1,6 @@
 # UI Compare · Go 工程初始化实施计划
 
-**目标**　在 `go` 工作树根目录构建一个能离线查看三份样例的桌面应用。原 `main` 工作区维持原样。只做本地验证，不提交、不推送。
+**目标**　在 `go` 工作树根目录构建一个能离线查看配置文件区与参数说明的桌面应用（后续已移除内置演示场景）。原 `main` 工作区维持原样。只做本地验证，不提交、不推送。
 
 **架构**　Go 嵌入指定的示例并通过 Wails 资源处理器暴露只读的 `GET /api/scenarios`。前端只切换已读取的场景，不访问样例地址。Windows 使用系统 WebView2。
 
@@ -17,7 +17,7 @@
 
 ### 2. Go 资源服务
 
-- [x] 根目录设置 `go.mod`。在 `scenarios_test.go` 编写三个场景及错误样例的测试，用 `go test scenarios_test.go` 确认缺少处理函数。
+- [x] 根目录设置 `go.mod`。在 `scenarios_test.go` 编写场景接口与错误样例的测试，用 `go test scenarios_test.go` 确认缺少处理函数（演示场景已移除，现验证空列表）。
 - [x] 在 `scenarios.go` 使用 `//go:embed examples/auto.json examples/demo.json examples/scene.json` 显式限制内嵌范围。按固定顺序读取，拒绝解析错误与缺失场景、地址的配置，保留两侧各自的规则。用 `go test scenarios.go scenarios_test.go` 检查。
 - [x] 在 `main.go` 创建 Wails 窗口。由内部资源处理器返回样例 JSON，错误响应不包含文件原文。其余路由处理前端构建结果，不监听本机端口。Windows 缺失运行时时给出可见提示。
 
@@ -32,7 +32,7 @@
 
 - 原版工作树干净。四份脚本、三份配置和 V0.2 设计均与基准提交一致。订单页已经导出。
 - React 四项静态渲染测试、TypeScript、六组 Node 探测、普通和 production 模式的 Go 测试、go vet 及 git diff --check 通过。测试包含内嵌资源、三种场景、拒绝写入和错误配置响应。
-- macOS arm64 的本机发行构建成功。应用包中可执行文件为 8,906,688 字节，仅含样例预览。链接器报告部分对象的目标系统版本较新。应用包通过本地签名校验。
+- macOS arm64 的本机发行构建成功。应用包中可执行文件为 8,906,688 字节，仅含配置文件区。链接器报告部分对象的目标系统版本较新。应用包通过本地签名校验。
 - 当前环境无法访问内网 Go 代理，跨平台依赖未全部下载，go mod tidy 未完成。使用本机已验证的模块缓存和 Wails v3.2.0 提供的校验和完成本机编译。
 - [ ] 在依赖仓库可用的环境补跑 go mod tidy 和 Windows 构建。交叉编译当前缺少 github.com/go-ole/go-ole v1.3.0，未生成 EXE，体积待测。
 - [ ] 在目标机验证窗口、场景点击切换、缩放与 WebView2 缺失时的提示。本机 WebKit 受限，未能通过桌面自动化确认交互。

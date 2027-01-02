@@ -35,7 +35,7 @@ UI Compare 用于在本机对比新旧界面。可以从专用 Edge 采集两侧
 2. **离线对比（10 或 11 → 7–8）**　从「离线对比」或命令行选择双 PNG、双 PDF（桌面离线或命令行）、v1 快照或模拟任务 → 设置阈值和输出目录 → 比较并查看报告。PNG 适合验证像素差异，快照适合验证分块、配对和缺失证据；双 PDF 沿用同一报告管线。详见[离线验收](../examples/README.md)和[双 PDF 对比](offline-pdf.md)。
 3. **人工复核与重算（8 → 9 → 7–8）**　报告提示单侧区域待复核 → 打开「手动配对」核对自动带入的当前报告任务或手动选择原任务 → 核对两侧截图并编辑一对一关系 → 沿用原阈值另存重算 → 对照新报告及未配对证据。详见[配对与复核](pairing.md)。
 
-模块 1 的内置场景可独立预览。自定义场景文件导入只展示脱敏摘要，不展示私密地址参数或选择器，也不访问页面或导航；确认采集后才在已绑定并授权的 Edge 上应用。预览、模拟和离线导入均不能验证真实网页的探测或现场遮挡效果。
+模块 1 的桌面「配置文件」区提供导入配置文件、脱敏摘要预设预览、切换或清除、规则查看和参数说明，不展示私密地址参数、选择器或遮挡原文，也不访问页面或导航；确认采集后才在已绑定并授权的 Edge 上应用。预设预览、模拟和离线导入均不能验证真实网页的探测或现场遮挡效果。
 
 ## 分模块功能清单
 
@@ -43,17 +43,17 @@ UI Compare 用于在本机对比新旧界面。可以从专用 Edge 采集两侧
 
 | 编号 | 功能 | 简明说明 | 状态 |
 | --- | --- | --- | --- |
-| 1.1 | 桌面应用启动 | 无参数启动 Wails 桌面窗口，默认显示「订单表格」的规则。 | 已接通 |
-| 1.2 | 内置场景预览 | 只读查看「自动发现」「嵌套框架」「订单表格」，预览不访问样例网址。 | 已接通 |
-| 1.3 | 场景切换 | 在侧栏点选样例，切换当前预览的场景与新旧两侧配置。 | 已接通 |
-| 1.4 | 场景规则查看 | 并排查看两侧地址、框架路径与选择器，按样例显示固定边界、允许来源、遮挡和采集限制。 | 已接通 |
-| 1.5 | JSON 配置查看 | 从「规则」切到「JSON」，查看当前内置场景的配置字段。 | 已接通 |
+| 1.1 | 桌面应用启动 | 无参数启动 Wails 桌面窗口，默认显示「配置文件」区与参数说明。 | 已接通 |
+| 1.2 | 配置文件预设预览 | 桌面「配置文件」区只读预览导入配置的脱敏摘要，不访问配置中的网址，也不展示私密字段。 | 已接通 |
+| 1.3 | 配置文件切换与清除 | 再次导入配置文件会替换暂存配置，点击「清除配置」取消已导入的暂存配置；切换侧栏后状态保留。 | 已接通 |
+| 1.4 | 配置规则查看 | 从脱敏摘要核对两侧来源、采集范围、区域与待确认数量、强制遮挡与自定义规则、时间/日期、默认遮挡、页面约束与采集限制。 | 已接通 |
+| 1.5 | 参数说明 | 配置文件区无论是否已导入都展示 scenario、before、after、scope、allow、state、masks、valueMasks、regions、dialogSelector、requiresDialogSelector、requiresValueMasks、pending、maxTiles、timeout、defaultMasks、ignoreTime、dates 等字段的中文说明、示例值、必填/可选和脱敏边界。 | 已接通 |
 | 1.6 | 场景配置导出 | 自动发现写出 `scene.auto.local.json`，固定本次实际范围为 page 或 dialog。移除查询参数、片段和遮挡原文，仍含来源及页面路径。 | 已接通 |
-| 1.7 | 自定义场景导入 | 桌面侧栏「导入场景文件」通过系统选框读取 JSON，严格校验后仅展示脱敏摘要，确认采集时在已绑定并授权的 Edge 上应用范围、状态、规则、区域、弹窗定位和遮挡；配置区域、手工绑定及待确认单侧项均在采集中复核定位。导入不导航，失败不改绑定，取消或切换场景不残留。命令行 `discover --config` 与 `capture` 同样已接入。 | 已接通 |
+| 1.7 | 配置文件导入 | 桌面「配置文件」区的「导入配置文件」通过系统选框读取 JSON，严格校验后仅展示脱敏摘要与参数说明，确认采集时在已绑定并授权的 Edge 上应用范围、状态、规则、区域、弹窗定位和遮挡；配置区域、手工绑定及待确认单侧项均在采集中复核定位。导入不导航，失败不改绑定，清除配置、再次导入或取消采集不残留。命令行 `discover --config` 与 `capture` 同样已接入。 | 已接通 |
 
 **关键代码**　[main.go](../main.go) · [main.tsx](../frontend/src/main.tsx) · [preview.tsx](../frontend/src/preview.tsx) · [scene.tsx](../frontend/src/scene.tsx) · [capture.tsx](../frontend/src/capture.tsx) · [scenarios.go](../scenarios.go) · [capture.go](../capture.go) · [config.go](../internal/capture/config.go) · [config_summary.go](../internal/capture/config_summary.go) · [config_export.go](../internal/capture/config_export.go) · [plan.go](../internal/edge/plan.go) · [collect.go](../internal/edge/collect.go)
 
-**最小验证**　切换「订单表格」与「自动发现」，核对前者旧版一层、新版两层框架，后者不残留选择器。切到 JSON 检查场景名。在「自定义场景」导入合法与非法 JSON，核对校验错误、脱敏摘要及取消导入；导入后切换内置场景或取消采集不应残留。运行 `go test -count=1 -run '^TestDesktopSceneImport' .` 核对导入端点、解析、应用和清理；设置 `UI_COMPARE_EDGE=1` 后运行 `TestLocalDesktopSceneImport` 与 `TestLocalConfiguredCancelRestores` 核对导入后采集、待确认单侧、取消恢复与越权拒绝。
+**最小验证**　在「配置文件」区确认默认显示预设预览、`导入配置文件` 按钮与参数说明（字段、示例值、必填/可选和脱敏边界），核对侧栏不再显示内置演示按钮。导入合法与非法 JSON，核对校验错误、脱敏摘要、规则查看及「清除配置」；再次导入替换暂存配置，清除配置或取消采集后不应残留。运行 `go test -count=1 -run '^TestDesktopSceneImport' .` 核对导入端点、解析、应用和清理，并运行 `go test -count=1 -run TestDevProxyKeepsScenarioAPI .` 确认 `GET /api/scenarios` 返回空列表且未被开发代理接管；设置 `UI_COMPARE_EDGE=1` 后运行 `TestLocalDesktopSceneImport` 与 `TestLocalConfiguredCancelRestores` 核对导入后采集、待确认单侧、取消恢复与越权拒绝。
 
 按[配置验收](config.md#验收)运行 `TestLocalConfigDiscoveredScope`。检查空区域仅采视口，强制重新发现时恢复滚动区域，自动识别出的弹窗关闭后复用导出文件应停止。
 
@@ -256,7 +256,7 @@ UI Compare 用于在本机对比新旧界面。可以从专用 Edge 采集两侧
 | 11.7 | `capture` | `capture 场景.json` 按配置采集并生成报告。省略 `regions` 或加 `--auto` 会重新发现。空数组且无待确认项时只采集视口。 | 已接通 |
 | 11.8 | `browser-demo` | 临时 Edge 实采本机两层框架表格，默认按内置规则定位，`--auto` 改用自动发现。支持 `--headless`。 | 已接通 |
 | 11.9 | `complex-demo` | 核对两侧框架数量、最大深度和配对，再实采验收华东仓第 7 行状态格。支持模拟登录、弹窗和时间过滤。`--match-only` 只探测评分，`--preview` 只导出离线页面。 | 已接通 |
-| 11.10 | `desktop --self-test` | 启动真实 Wails 窗口，检查场景加载、同名合成标签重排和交换绑定，并验证临时合成报告。无参数或 `desktop` 正常启动。 | 已接通 |
+| 11.10 | `desktop --self-test` | 启动真实 Wails 窗口，检查配置文件区加载与参数说明、同名合成标签重排和交换绑定，并验证临时合成报告。无参数或 `desktop` 正常启动。 | 已接通 |
 
 **关键代码**　[cli.go](../cli.go) · [cli_live.go](../cli_live.go) · [configured.go](../internal/edge/configured.go) · [discover.go](../internal/edge/discover.go) · [collect.go](../internal/edge/collect.go) · [cli_capture_test.go](../cli_capture_test.go) · [cli_live_test.go](../cli_live_test.go) · [main.go](../main.go) · [run.go](../internal/comparison/run.go) · [cli_demo.go](../cli_demo.go) · [demo_run.go](../internal/edge/demo_run.go) · [demo.go](../internal/edge/demo.go) · [score.go](../internal/fixtures/score.go) · [desktop_check.go](../desktop_check.go) · [desktop_check.js](../desktop_check.js) · [cli_demo_test.go](../cli_demo_test.go) · [cli_demo_faults_test.go](../cli_demo_faults_test.go) · [desktop_check_test.go](../desktop_check_test.go) · [MIGRATION_PROGRESS.md](MIGRATION_PROGRESS.md)
 
@@ -294,7 +294,7 @@ UI Compare 用于在本机对比新旧界面。可以从专用 Edge 采集两侧
 
 - **授权与数据**　只使用获准的专用浏览器和测试数据。操作者须核实外部实例的配置与监听范围。默认不自动遮挡输入控件和隐私元素，需要时可在遮挡设置开启或填写规则；可见密码框或验证码输入框仍阻止采集。离线输入须先脱敏，重放沿用原遮挡结果，修改遮挡规则须重新采集。本机方案明文保存，跨节点文字、自绘内容、图片和 Canvas 需要人工核查。见[遮挡说明](masks.md)。
 - **覆盖与判定**　每个区域最多 1,200 万像素，每区每轮最多 100 块。虚拟列表、父级裁剪、预算耗尽和拼接冲突会影响结果。视口与滚动区域可能重复包含同一处变化，区域合计不能直接当作整页去重数。漏采、遮挡或无共同可比像素均不能证明相同。见[滚动分块](tiles.md)。
-- **入口范围**　命令行发现和采集、桌面「导入场景文件」都可读取配置。桌面导入只显示脱敏摘要，按配置在已绑定且授权的 Edge 上采集；仍须人工完成登录、绑定、探测和来源授权。10.8 双 PDF 对比已提供桌面离线「PDF 对比」和命令行 `pdf` 入口，安全密码输入留后续阶段；内嵌子集日文字体可确定性渲染，非内嵌日文/中文 CJK 字体在 WASM 下缺字形，Helvetica/Times 度量按当前渲染器元数据记录；Windows 11 实机与真实业务 PDF 未验证。见[配置兼容](config.md)、[双 PDF 对比](offline-pdf.md)和[迁移进度](MIGRATION_PROGRESS.md)。
+- **入口范围**　命令行发现和采集、桌面「导入配置文件」都可读取配置。桌面导入只显示脱敏摘要与参数说明，按配置在已绑定且授权的 Edge 上采集；仍须人工完成登录、绑定、探测和来源授权。10.8 双 PDF 对比已提供桌面离线「PDF 对比」和命令行 `pdf` 入口，安全密码输入留后续阶段；内嵌子集日文字体可确定性渲染，非内嵌日文/中文 CJK 字体在 WASM 下缺字形，Helvetica/Times 度量按当前渲染器元数据记录；Windows 11 实机与真实业务 PDF 未验证。见[配置兼容](config.md)、[双 PDF 对比](offline-pdf.md)和[迁移进度](MIGRATION_PROGRESS.md)。
 - **合成演示与自检**　演示仅使用临时 Edge 和本机合成站点，导出的临时地址随任务结束失效。模拟登录只检查本机合成页面的原标签恢复，不验证业务登录。离线预览不启动 Edge，仅评分模式不截图，两者新建任务后失败或中断保留脱敏 `manifest.json`。自检使用真实桌面窗口和模拟标签，不连接 Edge，不保留临时报告。
 - **现场命令**　默认启动两个独立持久配置，`--cdp-port` 只接入经人工确认的本机专用 Edge。跨源框架同时需要配置授权和人工确认。Go 探测会阻止未获准框架进入发现流程。参数语法错误返回 2，已建任务的失败返回 1，取消返回 130。发现有待确认项、采集不完整或需复核时返回 2。交互命令需要可读写的控制台。
 - **目标机验收**　已有记录覆盖 macOS 上的 Edge 合成页面和 Windows 交叉编译。仍需在 Windows 执行发行构建，并在目标机 WebView2 验证启动、原生选框、缩放、滚动条、点选、取消恢复、报告打开和退出。
