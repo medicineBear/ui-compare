@@ -2,6 +2,8 @@ package pdfrender
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"image"
 	"image/color"
@@ -53,6 +55,25 @@ func inkPixels(im image.Image) int {
 		}
 	}
 	return n
+}
+
+func pixelHash(im *image.RGBA) string {
+	sum := sha256.Sum256(im.Pix)
+	return hex.EncodeToString(sum[:])
+}
+
+func pixelDiff(a, b *image.RGBA) (int, image.Rectangle) {
+	var bounds image.Rectangle
+	count := 0
+	for y := a.Rect.Min.Y; y < a.Rect.Max.Y; y++ {
+		for x := a.Rect.Min.X; x < a.Rect.Max.X; x++ {
+			if a.RGBAAt(x, y) != b.RGBAAt(x, y) {
+				count++
+				bounds = bounds.Union(image.Rect(x, y, x+1, y+1))
+			}
+		}
+	}
+	return count, bounds
 }
 
 func renderOne(t *testing.T, r *Renderer, data []byte, o Options) Page {
@@ -190,6 +211,86 @@ func TestNonEmbeddedCJKLacksGlyphs(t *testing.T) {
 	// is updated if the bundled PDFium fonts change.
 	if ink := inkPixels(p.Image); ink != 0 {
 		t.Fatalf("non-embedded CJK unexpectedly rendered %d non-white pixels", ink)
+	}
+}
+
+func TestJapaneseFontRendering(t *testing.T) {
+	r := newRenderer(t)
+	const (
+		embeddedHash        = "15de2ef6b9168b3a07c6ab3070bbab3ef1665df720a5a5825b9978856b23a858"
+		embeddedChangedHash = "89e8a7fc482821fe3572040f03d49ec05d741f0398a5d6753e2ae4e78e54d35d"
+	)
+	embedded := renderOne(t, r, fixture(t, "japanese_embedded.pdf"), Options{DPI: 72})
+	if embedded.Width != 300 || embedded.Height != 100 || !opaque(embedded.Image) {
+		t.Fatalf("embedded Japanese page = %dx%d opaque=%v", embedded.Width, embedded.Height, opaque(embedded.Image))
+	}
+	if ink := inkPixels(embedded.Image); ink != 1292 {
+		t.Fatalf("embedded Japanese ink = %d, want 1292", ink)
+	}
+	if got := pixelHash(embedded.Image); got != embeddedHash {
+		t.Fatalf("embedded Japanese pixel hash = %s, want %s", got, embeddedHash)
+	}
+	// Rendering the same document again is deterministic.
+	again := renderOne(t, r, fixture(t, "japanese_embedded.pdf"), Options{DPI: 72})
+	if pixelHash(again.Image) != embeddedHash {
+		t.Fatal("embedded Japanese render is not deterministic")
+	}
+
+	changed := renderOne(t, r, fixture(t, "japanese_embedded_changed.pdf"), Options{DPI: 72})
+	if got := pixelHash(changed.Image); got != embeddedChangedHash {
+		t.Fatalf("changed Japanese pixel hash = %s, want %s", got, embeddedChangedHash)
+	}
+	count, bounds := pixelDiff(embedded.Image, changed.Image)
+	if count != 194 || bounds != image.Rect(46, 40, 70, 51) {
+		t.Fatalf("embedded Japanese changed = %d at %v, want 194 at (46,40)-(70,51)", count, bounds)
+	}
+
+	// MS Gothic / Meiryo-style non-embedded Japanese (no FontFile2) has no
+	// host font in the WASM sandbox and leaves a blank page, matching the
+	// non-embedded CJK limitation. Keep this regression so docs are updated
+	// if PDFium starts shipping a CJK fallback font.
+	nonEmbedded := renderOne(t, r, fixture(t, "japanese_nonembedded.pdf"), Options{DPI: 72})
+	if nonEmbedded.Width != 300 || nonEmbedded.Height != 100 || !opaque(nonEmbedded.Image) {
+		t.Fatalf("non-embedded Japanese page = %+v", nonEmbedded)
+	}
+	if ink := inkPixels(nonEmbedded.Image); ink != 0 {
+		t.Fatalf("non-embedded Japanese unexpectedly rendered %d non-white pixels", ink)
+	}
+}
+
+func TestEnglishStandardFontsDeterministic(t *testing.T) {
+	r := newRenderer(t)
+	const (
+		helveticaHash = "a923d0603b9e0b9c176caaf7bbd1976b6b231136dc9fc4b3102c56d40e5e1eed"
+		timesHash     = "3b0a5115369d209f776e8051dccf9a4ab0d223b9a66c92ef75082e826c2ed192"
+	)
+	helvetica := renderOne(t, r, fixture(t, "latin_helvetica.pdf"), Options{DPI: 72})
+	times := renderOne(t, r, fixture(t, "latin_times.pdf"), Options{DPI: 72})
+	if helvetica.Width != 300 || helvetica.Height != 100 || times.Width != 300 || times.Height != 100 ||
+		!opaque(helvetica.Image) || !opaque(times.Image) {
+		t.Fatalf("standard font pages = %+v %+v", helvetica, times)
+	}
+	if ink := inkPixels(helvetica.Image); ink != 1594 {
+		t.Fatalf("Helvetica ink = %d, want 1594", ink)
+	}
+	if ink := inkPixels(times.Image); ink != 1291 {
+		t.Fatalf("Times ink = %d, want 1291", ink)
+	}
+	if got := pixelHash(helvetica.Image); got != helveticaHash {
+		t.Fatalf("Helvetica pixel hash = %s, want %s", got, helveticaHash)
+	}
+	if got := pixelHash(times.Image); got != timesHash {
+		t.Fatalf("Times pixel hash = %s, want %s", got, timesHash)
+	}
+	// Both standard fonts render deterministically across repeated renders,
+	// and their built-in substitutes differ in a stable set of pixels.
+	if pixelHash(renderOne(t, r, fixture(t, "latin_helvetica.pdf"), Options{DPI: 72}).Image) != helveticaHash ||
+		pixelHash(renderOne(t, r, fixture(t, "latin_times.pdf"), Options{DPI: 72}).Image) != timesHash {
+		t.Fatal("standard font renders are not deterministic")
+	}
+	count, bounds := pixelDiff(helvetica.Image, times.Image)
+	if count != 2000 || bounds != image.Rect(10, 39, 169, 61) {
+		t.Fatalf("Helvetica vs Times diff = %d at %v, want 2000 at (10,39)-(169,61)", count, bounds)
 	}
 }
 

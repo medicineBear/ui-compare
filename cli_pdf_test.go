@@ -349,6 +349,43 @@ func TestPDFCLIPageMismatchAndCancel(t *testing.T) {
 	}
 }
 
+func TestPDFCLIJapaneseFontRegression(t *testing.T) {
+	before := pdfCLIFixture(t, "japanese_embedded.pdf")
+	after := pdfCLIFixture(t, "japanese_embedded_changed.pdf")
+	out := t.TempDir()
+	var buf bytes.Buffer
+	code := runCLI(t.Context(), []string{"pdf", before, after, "--output", out, "--dpi", "72"}, &buf)
+	if code != 0 || !strings.Contains(buf.String(), "complete changed") {
+		t.Fatalf("embedded Japanese code=%d out=%s", code, buf.String())
+	}
+	dir := solePDFRunDir(t, out)
+	r := pdfRunResult(t, dir)
+	if r.Status != "complete" || r.Verdict != "changed" || len(r.Regions) != 1 ||
+		r.Regions[0].Changed == nil || *r.Regions[0].Changed != 168 ||
+		!strings.Contains(readFileString(t, filepath.Join(dir, "report.html")), "PDF 第 1 页") {
+		t.Fatalf("embedded Japanese result = %+v", r)
+	}
+
+	// Non-embedded Japanese renders blank under WASM but remains a valid,
+	// deterministic comparison rather than a rendering failure.
+	nonEmbedded := pdfCLIFixture(t, "japanese_nonembedded.pdf")
+	out2 := t.TempDir()
+	buf.Reset()
+	code = runCLI(t.Context(), []string{"pdf", nonEmbedded, nonEmbedded, "--output", out2, "--dpi", "72"}, &buf)
+	if code != 0 || !strings.Contains(buf.String(), "complete no_change") {
+		t.Fatalf("non-embedded Japanese code=%d out=%s", code, buf.String())
+	}
+}
+
+func readFileString(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
 func TestPDFCLIFailuresAndNoOverwrite(t *testing.T) {
 	good := pdfCLIFixture(t, "text_vector.pdf")
 	dir := t.TempDir()

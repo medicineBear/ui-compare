@@ -7,6 +7,7 @@ import (
 	"image/color"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -186,6 +187,42 @@ func TestPDFRotatedAndTransparentMetadata(t *testing.T) {
 	must(t, err)
 	if c := im.RGBAAt(60, 30); c != (color.RGBA{255, 255, 255, 255}) || !im.Opaque() {
 		t.Fatalf("SMask pixel after PNG roundtrip = %v", c)
+	}
+}
+
+func TestPDFJapaneseAndLatinFontRegression(t *testing.T) {
+	jp := run(t, Options{
+		Mode: "pdf", Before: pdfFixture(t, "japanese_embedded.pdf"), After: pdfFixture(t, "japanese_embedded_changed.pdf"),
+		Output: t.TempDir(), Threshold: 12, DPI: 72,
+	})
+	if jp.Status != "complete" || jp.Verdict != "changed" || len(jp.Regions) != 1 {
+		t.Fatalf("embedded Japanese result = %+v", jp)
+	}
+	row := jp.Regions[0]
+	if row.Layout || *row.Changed != 168 || row.Comparable != 30000 ||
+		!slices.Equal(row.Boxes, [][4]int{{47, 40, 11, 11}, {59, 40, 11, 11}}) {
+		t.Fatalf("embedded Japanese diff = %+v", row)
+	}
+
+	// Non-embedded MS Gothic style Japanese has missing glyphs under WASM;
+	// two identical pages compare as blank and unchanged without failing.
+	nonEmbedded := run(t, Options{
+		Mode: "pdf", Before: pdfFixture(t, "japanese_nonembedded.pdf"), After: pdfFixture(t, "japanese_nonembedded.pdf"),
+		Output: t.TempDir(), Threshold: 12, DPI: 72,
+	})
+	if nonEmbedded.Status != "complete" || nonEmbedded.Verdict != "no_change" ||
+		*nonEmbedded.Regions[0].Changed != 0 || nonEmbedded.Regions[0].Comparable != 30000 {
+		t.Fatalf("non-embedded Japanese result = %+v", nonEmbedded)
+	}
+
+	latin := run(t, Options{
+		Mode: "pdf", Before: pdfFixture(t, "latin_helvetica.pdf"), After: pdfFixture(t, "latin_times.pdf"),
+		Output: t.TempDir(), Threshold: 12, DPI: 72,
+	})
+	row = latin.Regions[0]
+	if latin.Status != "complete" || latin.Verdict != "changed" || row.Layout || *row.Changed != 1725 ||
+		!slices.Equal(row.Boxes, [][4]int{{10, 39, 23, 21}, {33, 45, 15, 16}, {47, 45, 22, 16}, {63, 39, 5, 5}, {69, 45, 29, 16}, {101, 40, 67, 21}}) {
+		t.Fatalf("Helvetica vs Times result = %+v %+v", latin, row)
 	}
 }
 
