@@ -1,23 +1,84 @@
-# 10.8 双 PDF 对比核查
+# 10.8 双 PDF 对比
 
-[功能清单](FEATURES.md#10-离线对比)将此项列为**未接入**。原版 `main@0418897` 和 Go 基线 `5cd0dc7` 均无双 PDF 对比入口。[迁移进度](MIGRATION_PROGRESS.md)记录了新增需求已暂停、未计入原版迁移范围。仓库没有说明暂停原因。
+[功能清单](FEATURES.md#10-离线对比)将 10.8 标为**已接通**：阶段 1 已提供命令行 `UICompare pdf`，桌面离线 PDF 入口留到后续阶段。原版 `main@0418897` 和 Go 基线 `5cd0dc7` 均无双 PDF 对比；该需求属于新增扩展，不计入[旧版差异基线](MIGRATION_GAPS.md)或原版迁移欠项。
 
-## 原版输入与依赖
-
-- 从首个提交 `33cdead` 到 `0418897` 共 25 个提交，未发现 PDF 命令、桌面导入、渲染调用或配套测试。可用 `git grep -ilE 'pdf|poppler|ghostscript|fitz' $(git rev-list 0418897)` 复核历史文本。
-- 用 `git show 0418897:ui_compare/__main__.py` 查看 `images`。它按旧、新顺序读取两张已脱敏图片，Pillow 显式限定 `formats=["PNG"]`。同一版本的 `ui_compare/comparison/compare.py` 中，`replay` 接收任务目录，只复制快照引用的 PNG 分块，`ui_compare/core.py` 的 `assemble_pixels` 也限定 PNG。
-- 原版 `pyproject.toml`、`requirements-desktop.txt` 和 `packaging_win/requirements.txt` 未声明 PDF 渲染依赖。Go 的[图片读取与重放](../internal/comparison/files.go)使用标准库 `image/png`。本次没有增加运行时依赖或修改[Windows 单文件构建](../build-windows.cmd)。
-
-## 已验证的边界
+## 已实现的命令行入口
 
 ```sh
-go test -count=1 -run '^(TestPNGInputsRejectPDF|TestImages|TestDemoAndReplay|TestRejectInvalidReplay|TestCancelled)$' ./internal/comparison
+UICompare pdf 旧版.pdf 新版.pdf [--output 目录] [--dpi 144] [--threshold 12]
 ```
 
-[回归测试](../internal/comparison/compare_test.go)在临时目录中把单页合成 PDF 写作 `tile.png`，分别交给双图导入和 v1 快照重放。两条路径均应失败，结论为 `unknown`，不复制该分块，不改写原件。其他用例覆盖正常 PNG、模拟、重放、输出隔离和普通任务取消。
+- 参数默认值：输出父目录 `output`、DPI `144`（允许 1–600）、阈值 `12`（允许 0–255）。参数可写在两个路径之前或之后。
+- 退出码沿用离线比较管线：`0` 表示比较完整（包含检出差异的情况），`2` 表示部分完成或有单侧区域待复核（包括页数不等的 missing page），`1` 表示输入、渲染或保存失败，`130` 表示取消。
+- 命令行**不接受密码参数**，帮助和错误信息也不输出密码内容。需要用户密码的加密 PDF 在 CLI 中失败并保留失败记录；密码输入只在后续桌面端通过安全提示提供。
+- 每次运行在输出父目录下新建独立的 `UICompare-*` 任务目录；`report.html`、`manifest.json`、`progress.json`、`before/`、`after/`、`diff/` 与现有离线任务一致，结果可继续用 `UICompare replay` 在任务目录之外按新阈值重算。
 
-在 macOS arm64 上另用本地合成的单页、双页、改变纸张尺寸、改变页面内容、损坏和加密 PDF 逐一作为 `images` 的首个输入。六次均在读取第一张图片时退出，退出码为 1，各自生成独立失败记录，未写入图像证据。此检查不涉及页面解析或差异判定。
+### 架构选择：新增 comparison 模式
 
-## 如恢复新增需求
+阶段 1 选择在 `internal/comparison` 新增 `pdf` 模式，由 `internal/comparison/pdf.go` 在一次 `runTask` 内完成“渲染两侧 → 生成 v1 快照 → 复用 compare/report”。未采用“先在 comparison 之外生成快照，再调用 replay”的两段式方案，原因是：
 
-原版没有规定页码配对、缺页判定、渲染分辨率、页面裁切或加密文件处理方式。需另行确定这些规则，评估本地渲染器的许可、安全隔离和跨平台打包方式。当前 Windows x64 构建关闭 CGO，要求单文件分发。届时还需用合成样例单独验证逐页结果、取消渲染和输出隔离，禁止执行嵌入内容或访问外部资源。
+- 与 `images`/`demo`/`replay` 共用同一个任务目录生命周期、进度、取消、`RunFolder` 命名和 `OutputRoot` 路径身份校验，避免在管线外重复实现不覆盖与失败记录语义；
+- 渲染页 PNG 和 v1 快照只写入私有任务目录并通过 `writePNG`/`writeJSON` 落盘，失败或取消时能在同一管线内清理证据；
+- 生成结果仍是标准 v1 快照，后续阶段桌面入口或手工重放无需新的报告格式；
+- 不需要修改 `internal/comparison` 之外已有的 images/replay/demo/discover/capture 行为。
+
+## 渲染、配对与快照
+
+- 使用同一个 `pdfrender.Renderer`（内嵌 PDFium WebAssembly + wazero）依次渲染旧版、新版。每页由 PDFium 渲染为 RGBA 后，先在内存中按 straight alpha 合成到不透明白底，再写出 RGB 不透明 PNG；透明底合成语义与 `internal/comparison/decodePNG` 相同。
+- 按页号 1..N（N 为两侧最大页数）配对。两侧都存在的页面生成同名区域 `PDF 第 N 页`，该区域只有一个整页 `page-000N.png` 分块（`x=0, y=0`），并进入现有像素差异、布局与报告管线。
+- 页数不等时，缺少的页不会跳过：现有侧该页转为单侧证据区域 `Single-<side>-PDF 第 N 页`，分组为 `removed`（仅旧版存在）或 `added`（仅新版存在）；比较状态为 `partial`，`comparisonStatus` 为 `review`，缺少页的判定保持 `unknown`（若其他匹配页另有变化，仍如实报告差异）。报告页首错误和区域问题都包含 `missing page` 及页码，`manifest.json` 的 `environment.missingPages` 记录缺失侧和页码。缺失侧不会生成该页 PNG。
+- 快照 `scenario` 记录 PDF 对比方式、渲染器 `pdfium-wasm`、DPI 和两侧页数（页数不等时追加“页数不一致”）。两侧相同的 `environment` 记录：
+  - `kind: "pdf"`、`dpi`；
+  - `renderer: "pdfium-wasm"`、`rendererVersion: "go-pdfium v1.21.6"`、`pdfiumVersion: "chromium/8111 (a50f1a595)"`、`wasmSha256: "f418f31e8d51cbc3619730ceb536ff45edcfd1548c57406c56af3b752d42dada"`、`wazeroVersion: "v1.12.0"`；
+  - `beforePages`/`afterPages`、`missingPages` 和 `pages.before`/`pages.after` 的逐页元数据（`page`、`widthPt`/`heightPt`、`width`/`height` 像素、`rotation` 顺时针角度 0/90/180/270）。
+- 每侧 `inventory` 同时保存该侧逐页旋转/尺寸元数据，便于报告和重放核对。
+
+## 输入边界与安全
+
+- 输入必须是普通文件（拒绝符号链接）、非空且不超过 256 MiB；单个 PDF 字节在内存中交给 PDFium，WASM 沙箱不挂载宿主文件系统、不访问网络，也不创建公共临时文件。
+- DPI 限制 1–600；单页渲染尺寸超过 1200 万像素（与 `internal/comparison` 每区域上限一致）时，在分配位图前失败。
+- 加密 PDF：无密码或密码错误的 PDF 失败。渲染器内部保留 `Options.Password` 供后续桌面端安全输入和单元测试使用，CLI 不解析、不保存、不回显任何密码。
+- 损坏、空、非普通文件、超 PDF 大小、超大页、加密和取消都会生成独立任务目录并保留 `manifest.json`、`progress.json`、`report.html` 作为失败/取消记录；同时清理本次渲染的页面 PNG、差异图和 v1 快照。`before/`、`after/`、`diff/` 不保留敏感证据。
+- 渲染出的页面 PNG 视为敏感证据：只在任务目录内以 `0600` 文件权限写入，任务目录由 `UICompare-*` 新建或经 `RunFolder` 校验；不写日志、不写入公共临时目录。失败/取消清理同样通过 `OutputRoot` 校验任务目录身份，不会跟随被替换的路径。
+- 复用 `SelectOutput`、`RunFolder` 和 `OutputRoot` 的路径身份与不覆盖语义：同名任务目录存在时拒绝覆盖，已有报告和证据保持不变；保留源 PDF 文件原样不变。
+
+## 渲染器与已知限制
+
+内嵌渲染栈固定为 `github.com/klippa-app/go-pdfium v1.21.6` 的 WebAssembly 后端、`github.com/tetratelabs/wazero v1.12.0` 和 PDFium `chromium/8111`（提交 `a50f1a595`），模块 SHA-256 为 `f418f31e8d51cbc3619730ceb536ff45edcfd1548c57406c56af3b752d42dada`。Windows/macOS 均保持 `CGO_ENABLED=0` 单文件分发，不携带 `pdfium.dll` 或动态库；许可与组件见根目录 [第三方软件与许可声明](../THIRD_PARTY_NOTICES.md)。
+
+已知限制：
+
+- **非内嵌 CJK 字体缺字形**：WASM 沙箱没有宿主字体和系统字体回退能力。PDF 未嵌入 CJK 字体（如仅引用 SimSun/CIDFontType2 而无 `FontFile2`）时，页面可能渲染为空白。仓库回归夹具 `internal/pdfrender/testdata/cjk_nonembedded.pdf` 验证当前版本该类页面不报错但无字形像素。文字、矢量、图片、SMask、透明、旋转和内嵌字体的页面可正常渲染。
+- PDFium 不执行 PDF 内嵌 JavaScript、外部资源或系统字体加载；`RenderForm=false`，不填写交互表单。仅渲染页面内容及页面旋转后的位图，不提供 PDF 文本提取或 OCR。
+- 不支持在 CLI 输入加密 PDF 密码；仅后续桌面入口提供安全密码输入。
+- 渲染在单实例内串行执行；取消在页间或渲染调用边界生效，无法中断单页内部 PDFium 调用。
+- 未在 Windows 11 实机验证渲染与 GUI 打包运行，也未用真实业务 PDF 验收；当前回归均使用仓库内合成 PDF 夹具。
+
+## 仓库内合成回归与验证
+
+合成夹具位于 [`internal/pdfrender/testdata`](../internal/pdfrender/testdata/README.md)，覆盖文字/矢量、图片/SMask、透明、旋转、多页、非内嵌 CJK、损坏、加密、取消、超限和输出隔离；可用 `go run internal/pdfrender/testdata/gen.go` 重新生成。
+
+```sh
+go test -count=1 ./internal/pdfrender
+go test -count=1 -run '^TestPDF' ./internal/comparison
+go test -count=1 -run '^TestPDFCLI' .
+go test -count=1 -run '^TestPNGInputsRejectPDF$' ./internal/comparison
+```
+
+最小命令行验证可用仓库夹具：
+
+```sh
+go build -tags production -o bin/UICompare .
+bin/UICompare pdf internal/pdfrender/testdata/multipage.pdf internal/pdfrender/testdata/multipage_changed.pdf --output /tmp/pdf-out --dpi 72
+bin/UICompare pdf internal/pdfrender/testdata/multipage.pdf internal/pdfrender/testdata/multipage_extra.pdf --output /tmp/pdf-out --dpi 72
+```
+
+第一条命令应返回 `0`（完整、`changed`，第 2 页检出 900 个变化像素）；第二条应返回 `2`（`partial`、`unknown`，报告含 `missing page`）。损坏、空、加密、超限和取消分别返回 `1` 或 `130`，并在新任务目录保留失败记录且不残留 PNG/快照。
+
+同时运行现有完整检查：`go test -count=1 -tags production ./...`、`go test -count=1 -race -tags production ./...`、`go test -count=1 -run TestDevProxyKeepsScenarioAPI .`、`go vet ./...`、`git diff --check`、`pnpm --dir frontend build`、`pnpm --dir frontend test`、`node tests/probe.cjs`。Windows x64 单文件交叉构建使用 `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -mod=readonly -tags production -trimpath -ldflags="-s -w -H windowsgui" -o bin/UICompare.exe .`，并核对 PE 导入仅来自 `kernel32.dll`、无 `pdfium.dll`。
+
+## 未验证范围
+
+- Windows 11 实机与 WebView2 下的 GUI 启动、文件选择和 PDF 渲染未运行；仅做 Windows x64 交叉构建与 PE 导入检查。
+- 未获得授权验证真实业务 PDF、企业打印/字体嵌入策略或大型文档性能。
+- 非内嵌 CJK 字体在 WASM 下缺字形为当前已知限制；桌面离线 PDF 导入、安全密码输入和后续版本兼容策略尚未进入本阶段。

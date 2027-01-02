@@ -1,6 +1,6 @@
 # UI Compare · Go 桌面版
 
-Go + Wails v3 桌面版可以在本机对比新旧界面：连接专用 Edge，绑定并探测新旧标签页，采集页面、弹窗或手动选区，生成脱敏快照和本机报告。也能对比两张已脱敏 PNG、重放原版 v1 快照、手动配对单侧证据和预览三个内置场景。场景预览不会访问配置中的网址。
+Go + Wails v3 桌面版可以在本机对比新旧界面：连接专用 Edge，绑定并探测新旧标签页，采集页面、弹窗或手动选区，生成脱敏快照和本机报告。也能对比两张已脱敏 PNG、用命令行对比双 PDF、重放原版 v1 快照、手动配对单侧证据和预览三个内置场景。场景预览不会访问配置中的网址。
 
 Go 版独立构建，运行时无需 Python、Node.js 或其他工作树中的文件。现场采集可从桌面或命令行进入。功能落地状态见[功能清单](docs/FEATURES.md)，迁移进度见[迁移进度与待办](docs/MIGRATION_PROGRESS.md)。
 
@@ -8,13 +8,15 @@ Go 版独立构建，运行时无需 Python、Node.js 或其他工作树中的�
 
 - **Edge 连接与标签页绑定**　启动专用 Edge 或连接获准的本机实例，按页面身份绑定同名同址标签，逐层探测框架并核对来源，详见[连接与探测](#edge-连接与标签页绑定)。
 - **现场采集**　探测通过后选择范围、[遮挡规则](docs/masks.md)、差异阈值和保存目录，采集整页、弹窗或手动选区，可取消并恢复现场，详见[现场采集](#现场采集)与[采集范围核对](docs/collection.md)。
-- **离线对比**　比较两张已脱敏 PNG、重放原版 v1 快照或运行模拟任务，输出覆盖率、可比范围、差异框和报告，详见[离线对比](#离线对比)。
+- **离线对比**　比较两张已脱敏 PNG、重放原版 v1 快照或运行模拟任务，或从命令行对比双 PDF，输出覆盖率、可比范围、差异框和报告，详见[离线对比](#离线对比)和[双 PDF 对比](docs/offline-pdf.md)。
 - **手动配对**　自动配对有歧义时保留单侧证据，可逐一核对并另存重算，详见[配对与复核](docs/pairing.md)。
-- **命令行与自动化**　`demo`、`images`、`replay`、`discover`、`capture`、`browser-demo`、`complex-demo` 与 `desktop --self-test` 覆盖离线与现场任务，详见[命令行入口与退出码](#命令行入口与退出码)。
+- **命令行与自动化**　`demo`、`images`、`pdf`、`replay`、`discover`、`capture`、`browser-demo`、`complex-demo` 与 `desktop --self-test` 覆盖离线与现场任务，详见[命令行入口与退出码](#命令行入口与退出码)。
 
 ## 技术栈
 
-后端使用 Go 1.26 与 Wails v3.2.0，前端使用 React 19.2、TypeScript 5.9、Vite 8 与 esbuild，依赖管理使用 pnpm 12 和 Node.js 24。浏览器自动化基于本机 Microsoft Edge 的 CDP 调试协议，Windows 目标机依赖 Edge WebView2 Runtime。完整版本、依赖依据和构建/测试命令见[技术栈](docs/tech-stack.md)。
+后端使用 Go 1.26 与 Wails v3.2.0，前端使用 React 19.2、TypeScript 5.9、Vite 8 与 esbuild，依赖管理使用 pnpm 12 和 Node.js 24。浏览器自动化基于本机 Microsoft Edge 的 CDP 调试协议，Windows 目标机依赖 Edge WebView2 Runtime。
+
+双 PDF 渲染使用 `github.com/klippa-app/go-pdfium` v1.21.6 的 WebAssembly 后端与纯 Go 运行时 `github.com/tetratelabs/wazero` v1.12.0，内嵌 PDFium chromium/8111（提交 `a50f1a595`，WebAssembly SHA-256 `f418f31e8d51cbc3619730ceb536ff45edcfd1548c57406c56af3b752d42dada`）。PDFium 在无宿主文件系统挂载的 WASM 沙箱中执行，因此 Windows/macOS 均可保持 `CGO_ENABLED=0` 单文件分发，不携带 `pdfium.dll` 或动态库。完整版本、依赖依据和构建/测试命令见[技术栈](docs/tech-stack.md)，第三方许可与组件见[第三方软件与许可声明](THIRD_PARTY_NOTICES.md)。
 
 ## 快速开始
 
@@ -51,12 +53,15 @@ bin/UICompare complex-demo --headless --login --dialog
 bin/UICompare desktop --self-test
 bin/UICompare discover --demo
 bin/UICompare images old.png new.png --output output --threshold 12
+bin/UICompare pdf old.pdf new.pdf --output output --dpi 144 --threshold 12
 bin/UICompare replay output/UICompare-123456 --threshold 255
 ```
 
 已获准的测试页面可用 `bin/UICompare discover --config scene.local.json` 只发现区域，或用 `bin/UICompare capture scene.local.json` 采集并比较。`capture` 可加 `--auto` 重新发现。两者默认使用 `.profiles/before` 和 `.profiles/after`，保留登录状态。`--cdp-port` 仅用于人工核对过的本机专用 Edge。请在可交互的终端完成登录和授权，勿分发配置及登录目录。
 
 输出父目录默认为 `output`。退出码 0 表示发现或比较完整，含检出变化的情况。2 表示部分完成或有单侧区域待复核，现场命令参数语法错误也返回 2。1 表示失败，130 表示中断取消。Windows GUI 发行包可能没有控制台输出，建议通过桌面窗口操作。
+
+`pdf` 按默认 144 DPI（允许 1–600）逐页渲染两侧 PDF，逐页配对并生成 `PDF 第 N 页` 区域，阈值默认 12（0–255）。页数不等时缺少的页保留为单侧证据并在报告标明 `missing page`，返回 2。损坏、空、超 PDF 大小、单页超过 1200 万像素、加密或取消返回 1/130；失败或取消会清理本次渲染的 PNG/快照但保留任务目录中的失败记录。命令行不接受密码参数，加密 PDF 的密码输入只在后续桌面入口提供。渲染出的 PNG 属于敏感证据，仅写入私有任务目录，不写日志或公共临时目录。详见[双 PDF 对比](docs/offline-pdf.md)。
 
 浏览器演示仅使用临时 Edge 和本机合成页面。复杂订单主页面保留预期的 6 份单侧证据，验收通过仍返回 0。框架数量或最大深度异常时返回 1 并停止采集，华东仓变化落在第 7 行状态格外时返回 2。桌面自检会启动真实窗口，使用合成标签和临时报告，自动退出。详见[参数、产物及退出码](docs/fixtures.md#命令行实采和桌面自检)。
 
@@ -99,6 +104,8 @@ bin/UICompare replay output/UICompare-123456 --threshold 255
 | 快照重放 | 选择含 `before/snapshot.json` 和 `after/snapshot.json` 的已脱敏任务目录。输出必须在原任务之外。两侧的场景、显示环境和时间过滤方式须一致。 |
 | 模拟验证 | 在内存中绘制固定表头下的正文并生成分块。可勾选缺块模拟，验收值见[样例说明](examples/README.md)。 |
 
+双 PDF 对比目前通过命令行 `UICompare pdf` 提供，桌面离线 PDF 入口留到后续阶段；任务目录、报告和重放格式与离线任务一致。PDFium 渲染结果按页与渲染参数记录在快照 `scenario` 和 `environment` 中，详见[双 PDF 对比](docs/offline-pdf.md)。
+
 只导入来源可信、已完成脱敏的证据。离线对比会将输入图片或快照及其引用的分块写入新目录，不会自动识别图片里的隐私信息。每区最多 1,200 万像素，每张 PNG 最多 64 MiB，每个 JSON 最多 16 MiB。重放拒绝越界分块、外部路径和快照文件链接，保留原有 `precheck.json` 的选区确认信息及 `pairings.json` 的一对一配对。未配对的单侧截图单列待复核。
 
 阈值默认 12，可选 0 到 255。共同可比范围内，任一 RGB 通道差值**大于**阈值才计为变化。灰色表示缺块、遮挡、圆角裁剪或拼接冲突等不可比范围。布局变化单列。报告按八邻域合并变化像素，超过 500 个差异框时改用一个总包围框，像素数仍按实际变化统计。视口和滚动区域可能包含同一处变化。
@@ -115,7 +122,7 @@ bin/UICompare replay output/UICompare-123456 --threshold 255
 
 仅在脚本成功并打印 `Built` 后使用 `bin\UICompare.exe`。脚本显示实际字节数。构建失败时，输出目录可能保留旧文件。依赖下载失败时，请检查 `go env GOPROXY` 和 `pnpm config get registry` 是否能访问公司镜像。Windows 下需要 Wails 间接依赖 `github.com/go-ole/go-ole@v1.3.0`。
 
-目标机需要 Microsoft Edge WebView2 Runtime。当前包不携带 WebView2，不在启动时联网下载安装。内网环境缺少运行时时请由管理员部署。使用标签页绑定还需安装 Microsoft Edge 浏览器。分发前在目标机确认启动、专用窗口与标签页绑定、场景切换、窗口缩放、文件选择、任务取消、报告打开和退出。
+目标机需要 Microsoft Edge WebView2 Runtime。当前包不携带 WebView2，不在启动时联网下载安装。内网环境缺少运行时时请由管理员部署。使用标签页绑定还需安装 Microsoft Edge 浏览器。PDF 渲染的 PDFium WebAssembly 已内嵌在 EXE 中，不需要也不应分发 `pdfium.dll`；PE 导入仅应包含系统库（`kernel32.dll`）。分发前在目标机确认启动、专用窗口与标签页绑定、场景切换、窗口缩放、文件选择、任务取消、报告打开和退出。
 
 在已有前端产物的 macOS 上，可尝试交叉构建 Windows 版本。须先用 pnpm 生成 `frontend/dist`。
 
@@ -142,6 +149,8 @@ git diff --check
 ## 文档索引
 
 - [功能清单与代码索引](docs/FEATURES.md)　105 项功能按模块核对状态、代码入口与验证提示。
+- [双 PDF 对比](docs/offline-pdf.md)　命令行实现、输入边界、快照元数据、渲染器限制与合成回归。
+- [第三方软件与许可声明](THIRD_PARTY_NOTICES.md)　PDFium BSD-3、go-pdfium MIT、wazero Apache-2.0 及内嵌第三方组件。
 - [迁移进度与待办](docs/MIGRATION_PROGRESS.md)　已交付功能、原版差距、验收结果与提交索引。
 - [旧版差异基线](docs/MIGRATION_GAPS.md)
 - [技术栈](docs/tech-stack.md)　版本与工具链依据。

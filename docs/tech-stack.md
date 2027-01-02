@@ -9,6 +9,15 @@
 | Go | 1.26（`go 1.26.0`） | 桌面程序、命令行入口与离线引擎 | `go.mod` |
 | Wails | v3.2.0 | 桌面 GUI / WebView2 窗口 | `go.mod` |
 | go-ole | v1.3.0 | Windows 集成，间接依赖 | `go.mod` |
+| go-pdfium | v1.21.6 | PDF 页面渲染（WebAssembly 后端） | `go.mod` |
+| wazero | v1.12.0 | 纯 Go WebAssembly 运行时 | `go.mod` |
+
+## PDF 渲染栈
+
+- 双 PDF 对比通过 `github.com/klippa-app/go-pdfium` v1.21.6 的 `webassembly` 后端执行内嵌 PDFium 模块，运行时为 `github.com/tetratelabs/wazero` v1.12.0（均见 `go.mod` 与 `go.sum`）。
+- 内嵌模块来自 go-pdfium v1.21.6，PDFium 源码版本为 chromium/8111（提交 `a50f1a595`），WebAssembly SHA-256 为 `f418f31e8d51cbc3619730ceb536ff45edcfd1548c57406c56af3b752d42dada`。渲染器名称与版本记录在快照 `environment` 中（`renderer: "pdfium-wasm"`、`rendererVersion: "go-pdfium v1.21.6"`、`pdfiumVersion`、`wasmSha256`、`wazeroVersion`）。
+- PDFium 在未挂载宿主文件系统的 WASM 沙箱内运行，输入字节从内存传入，不调用原生动态库；Windows/macOS 构建保持 `CGO_ENABLED=0` 与单文件分发，不携带 `pdfium.dll`。非内嵌 CJK 字体在 WASM 下缺字形为已知限制，见[双 PDF 对比](offline-pdf.md)。
+- 许可与组件声明见根目录 [第三方软件与许可声明](../THIRD_PARTY_NOTICES.md)（PDFium BSD-3、go-pdfium MIT、wazero Apache-2.0 及内嵌第三方组件）。
 
 ## 前端
 
