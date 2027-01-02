@@ -4,7 +4,7 @@
 // The PDFium module is embedded in the binary, so builds keep CGO_ENABLED=0 and
 // single-file distribution on Windows and macOS without shipping a DLL/dylib.
 // PDFium runs inside a WebAssembly sandbox with no host filesystem mounts; PDF
-// bytes are passed in memory.
+// bytes are passed in memory and no temporary files are created.
 package pdfrender
 
 import (
@@ -13,44 +13,82 @@ import (
 	"fmt"
 	"image"
 	"image/draw"
-	"image/png"
 	"io"
 	"os"
-	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/klippa-app/go-pdfium"
+	"github.com/klippa-app/go-pdfium/enums"
 	"github.com/klippa-app/go-pdfium/requests"
 	"github.com/klippa-app/go-pdfium/webassembly"
 	"github.com/tetratelabs/wazero"
 )
 
 const (
-	// DefaultDPI matches a common 2x screen rendering scale. It is a
-	// prototype default; the 10.8 comparison rules still need to be decided.
+	// DefaultDPI matches a common 2x screen rendering scale.
 	DefaultDPI = 144
 	// MaxPixels matches internal/comparison's per-region pixel ceiling.
-	MaxPixels   = 12_000_000
-	maxPDFBytes = 256 << 20
+	MaxPixels = 12_000_000
+	// MaxPDFBytes caps each input PDF read into memory.
+	MaxPDFBytes = 256 << 20
+
+	// RendererName and the version constants are recorded in PDF comparison
+	// snapshots. They describe the exact PDFium module shipped by go-pdfium.
+	RendererName     = "pdfium-wasm"
+	GoPDFiumVersion  = "v1.21.6"
+	PDFiumVersion    = "chromium/8111 (a50f1a595)"
+	PDFiumWASMSHA256 = "f418f31e8d51cbc3619730ceb536ff45edcfd1548c57406c56af3b752d42dada"
+	WazeroVersion    = "v1.12.0"
 )
 
+// Metadata identifies the embedded renderer for reports and snapshots.
+type Metadata struct {
+	Renderer   string `json:"renderer"`
+	GoPDFium   string `json:"goPdfium"`
+	PDFium     string `json:"pdfium"`
+	WASMSHA256 string `json:"wasmSha256"`
+	Wazero     string `json:"wazero"`
+}
+
+// Info returns the pinned renderer metadata recorded in PDF snapshots.
+func Info() Metadata {
+	return Metadata{
+		Renderer:   RendererName,
+		GoPDFium:   GoPDFiumVersion,
+		PDFium:     PDFiumVersion,
+		WASMSHA256: PDFiumWASMSHA256,
+		Wazero:     WazeroVersion,
+	}
+}
+
 var (
-	errPDF   = errors.New("PDF 缺失、为空、已加密或超出大小限制")
-	errLimit = errors.New("PDF 页面尺寸超出单页像素上限")
+	// ErrPDF rejects missing, non-regular, empty or oversized inputs.
+	ErrPDF = errors.New("PDF 缺失、不是普通文件、为空或超出大小限制")
+	// ErrEncrypted rejects encrypted PDFs unless a password is supplied.
+	ErrEncrypted = errors.New("PDF 已加密，需要密码；命令行不提供密码输入")
+	// ErrLimit rejects a page above the per-page pixel ceiling.
+	ErrLimit = errors.New("PDF 页面尺寸超出单页像素上限")
 )
 
 // Options controls page rendering. Zero DPI selects DefaultDPI.
 type Options struct {
-	DPI      int
+	DPI int
+	// Password is for a future desktop secure prompt and integration tests.
+	// The CLI never accepts or prints a password.
 	Password string
 }
 
-// Page is a rendered page composited onto an opaque white background.
+// Page is a rendered page composited onto an opaque white background. WidthPt,
+// HeightPt and Rotation describe the page as rendered (rotation applied).
 type Page struct {
-	Number int // 1-based page number
-	Width  int
-	Height int
-	Image  *image.RGBA
+	Number   int // 1-based page number
+	Width    int
+	Height   int
+	WidthPt  float64
+	HeightPt float64
+	Rotation int // clockwise degrees: 0, 90, 180 or 270
+	Image    *image.RGBA
 }
 
 // Renderer owns one initialized PDFium WebAssembly pool/instance. A Renderer
@@ -111,6 +149,29 @@ func (r *Renderer) Close() error {
 	return errors.Join(a, b)
 }
 
+// ReadFile validates and reads one regular PDF file into memory. Symlinks,
+// empty files and files above MaxPDFBytes are rejected.
+func ReadFile(path string) ([]byte, error) {
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > MaxPDFBytes {
+		return nil, ErrPDF
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, ErrPDF
+	}
+	defer f.Close()
+	opened, err := f.Stat()
+	if err != nil || !os.SameFile(info, opened) {
+		return nil, ErrPDF
+	}
+	data, err := io.ReadAll(io.LimitReader(f, MaxPDFBytes+1))
+	if err != nil || len(data) == 0 || len(data) > MaxPDFBytes {
+		return nil, ErrPDF
+	}
+	return data, nil
+}
+
 // Render opens a PDF from memory and emits pages in order. Pages are flattened
 // onto white so saved PNGs are opaque, matching the existing image pipeline
 // (decodePNG composites transparent PNGs onto white). PDFium's bitmap has
@@ -119,8 +180,8 @@ func (r *Renderer) Render(ctx context.Context, data []byte, o Options, emit func
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if len(data) == 0 {
-		return errPDF
+	if len(data) == 0 || len(data) > MaxPDFBytes {
+		return ErrPDF
 	}
 	dpi := o.DPI
 	if dpi == 0 {
@@ -148,11 +209,20 @@ func (r *Renderer) Render(ctx context.Context, data []byte, o Options, emit func
 	}
 	document, err := r.instance.OpenDocument(request)
 	if err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "password") {
+			return ErrEncrypted
+		}
 		return fmt.Errorf("无法打开 PDF：%w", err)
 	}
 	defer func() {
 		_, _ = r.instance.FPDF_CloseDocument(&requests.FPDF_CloseDocument{Document: document.Document})
 	}()
+	// Reject encrypted documents that happened to open with an empty user
+	// password when no password was supplied by a trusted desktop prompt.
+	security, err := r.instance.FPDF_GetSecurityHandlerRevision(&requests.FPDF_GetSecurityHandlerRevision{Document: document.Document})
+	if err == nil && security.SecurityHandlerRevision != -1 && o.Password == "" {
+		return ErrEncrypted
+	}
 
 	count, err := r.instance.FPDF_GetPageCount(&requests.FPDF_GetPageCount{Document: document.Document})
 	if err != nil {
@@ -168,17 +238,45 @@ func (r *Renderer) Render(ctx context.Context, data []byte, o Options, emit func
 			return fmt.Errorf("无法读取第 %d 页尺寸：%w", i+1, err)
 		}
 		if size.Width < 1 || size.Height < 1 || int64(size.Width)*int64(size.Height) > MaxPixels {
-			return fmt.Errorf("%w：第 %d 页 %dx%d 像素", errLimit, i+1, size.Width, size.Height)
+			return fmt.Errorf("%w：第 %d 页 %dx%d 像素", ErrLimit, i+1, size.Width, size.Height)
+		}
+		points, err := r.instance.GetPageSize(&requests.GetPageSize{Page: pageRequest})
+		if err != nil {
+			return fmt.Errorf("无法读取第 %d 页尺寸：%w", i+1, err)
+		}
+		rotation, err := r.instance.FPDFPage_GetRotation(&requests.FPDFPage_GetRotation{Page: pageRequest})
+		if err != nil {
+			return fmt.Errorf("无法读取第 %d 页旋转：%w", i+1, err)
+		}
+		if err := ctx.Err(); err != nil {
+			return err
 		}
 		img, err := r.renderPage(pageRequest, dpi)
 		if err != nil {
 			return fmt.Errorf("第 %d 页渲染失败：%w", i+1, err)
 		}
-		if err := emit(Page{Number: i + 1, Width: img.Rect.Dx(), Height: img.Rect.Dy(), Image: img}); err != nil {
+		if err := emit(Page{
+			Number: i + 1, Width: img.Rect.Dx(), Height: img.Rect.Dy(),
+			WidthPt: points.Width, HeightPt: points.Height, Rotation: rotationDegrees(rotation.PageRotation),
+			Image: img,
+		}); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func rotationDegrees(rotation enums.FPDF_PAGE_ROTATION) int {
+	switch rotation {
+	case enums.FPDF_PAGE_ROTATION_90_CW:
+		return 90
+	case enums.FPDF_PAGE_ROTATION_180_CW:
+		return 180
+	case enums.FPDF_PAGE_ROTATION_270_CW:
+		return 270
+	default:
+		return 0
+	}
 }
 
 // renderPage renders one page and copies it out of WebAssembly memory before
@@ -200,65 +298,4 @@ func (r *Renderer) renderPage(page requests.Page, dpi int) (*image.RGBA, error) 
 	straight := &image.NRGBA{Pix: src.Pix, Stride: src.Stride, Rect: src.Rect}
 	draw.Draw(out, out.Rect, straight, straight.Rect.Min, draw.Over)
 	return out, nil
-}
-
-// RenderFileToDir renders every page of pdfPath into outDir as opaque PNGs
-// named page-0001.png, page-0002.png, .... It creates outDir if needed and
-// refuses to overwrite an existing page PNG. On failure it removes PNGs it
-// created during this call.
-func RenderFileToDir(ctx context.Context, pdfPath, outDir string, o Options) ([]string, error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	info, err := os.Lstat(pdfPath)
-	if err != nil || !info.Mode().IsRegular() || info.Size() == 0 || info.Size() > maxPDFBytes {
-		return nil, errPDF
-	}
-	data, err := os.ReadFile(pdfPath)
-	if err != nil || len(data) == 0 || len(data) > maxPDFBytes {
-		return nil, errPDF
-	}
-	if outDir == "" {
-		return nil, errors.New("缺少输出目录")
-	}
-	if err := os.MkdirAll(outDir, 0700); err != nil {
-		return nil, errors.New("无法创建输出目录，请检查权限和磁盘空间")
-	}
-	renderer, err := New(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer renderer.Close()
-
-	var created []string
-	cleanup := func() {
-		for _, path := range created {
-			_ = os.Remove(path)
-		}
-	}
-	err = renderer.Render(ctx, data, o, func(page Page) error {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		name := fmt.Sprintf("page-%04d.png", page.Number)
-		path := filepath.Join(outDir, name)
-		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-		if err != nil {
-			return fmt.Errorf("无法写入 %s：%w", name, err)
-		}
-		enc := png.Encoder{CompressionLevel: png.DefaultCompression}
-		encodeErr := enc.Encode(f, page.Image)
-		closeErr := f.Close()
-		if encodeErr != nil || closeErr != nil {
-			_ = os.Remove(path)
-			return fmt.Errorf("无法写入 %s：%w", name, errors.Join(encodeErr, closeErr))
-		}
-		created = append(created, path)
-		return nil
-	})
-	if err != nil {
-		cleanup()
-		return nil, err
-	}
-	return created, nil
 }

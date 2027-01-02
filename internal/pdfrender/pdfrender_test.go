@@ -1,61 +1,36 @@
 package pdfrender
 
 import (
-	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"image"
 	"image/color"
-	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
 
-// buildPDF builds a minimal valid PDF from page (width, height, content)
-// tuples so tests do not depend on external fixtures.
-func buildPDF(pages [][3]any, extraPageDict string) []byte {
-	objects := []string{
-		"<< /Type /Catalog /Pages 2 0 R >>",
-		"",
+func fixture(t *testing.T, name string) []byte {
+	t.Helper()
+	data, err := ReadFile(filepath.Join("testdata", name))
+	if err != nil {
+		t.Fatalf("read fixture %s: %v", name, err)
 	}
-	add := func(body string) int {
-		objects = append(objects, body)
-		return len(objects)
+	return data
+}
+
+func newRenderer(t *testing.T) *Renderer {
+	t.Helper()
+	r, err := New(context.Background())
+	if err != nil {
+		t.Fatal(err)
 	}
-	font := add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
-	gs := add("<< /Type /ExtGState /ca 0.5 /CA 0.5 >>")
-	var kids []string
-	for _, p := range pages {
-		w, h, content := p[0].(int), p[1].(int), p[2].(string)
-		contentNum := add(fmt.Sprintf("<< /Length %d >>\nstream\n%s\nendstream", len(content), content))
-		pageNum := add(fmt.Sprintf("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %d %d] /Resources << /Font << /F1 %d 0 R >> /ExtGState << /GS1 %d 0 R >> >> /Contents %d 0 R %s >>",
-			w, h, font, gs, contentNum, extraPageDict))
-		kids = append(kids, fmt.Sprintf("%d 0 R", pageNum))
-	}
-	objects[1] = fmt.Sprintf("<< /Type /Pages /Kids [%s] /Count %d >>", strings.Join(kids, " "), len(kids))
-	var out bytes.Buffer
-	out.WriteString("%PDF-1.7\n")
-	offsets := make([]int, len(objects))
-	for i, body := range objects {
-		offsets[i] = out.Len()
-		fmt.Fprintf(&out, "%d 0 obj\n%s\nendobj\n", i+1, body)
-	}
-	xref := out.Len()
-	fmt.Fprintf(&out, "xref\n0 %d\n0000000000 65535 f \n", len(objects)+1)
-	for _, off := range offsets {
-		fmt.Fprintf(&out, "%010d 00000 n \n", off)
-	}
-	fmt.Fprintf(&out, "trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n", len(objects)+1, xref)
-	return out.Bytes()
+	t.Cleanup(func() { _ = r.Close() })
+	return r
 }
 
 func opaque(im image.Image) bool {
-	if o, ok := im.(interface{ Opaque() bool }); ok {
-		return o.Opaque()
-	}
 	b := im.Bounds()
 	for y := b.Min.Y; y < b.Max.Y; y++ {
 		for x := b.Min.X; x < b.Max.X; x++ {
@@ -67,210 +42,279 @@ func opaque(im image.Image) bool {
 	return true
 }
 
-func minimalPDF() []byte {
-	content := "BT /F1 24 Tf 10 40 Td (Hello) Tj ET"
-	return buildPDF([][3]any{{200, 100, content}}, "")
-}
-
-func transparentPDF() []byte {
-	content := "q /GS1 gs 1 0 0 rg 0 0 100 100 re f Q"
-	return buildPDF([][3]any{{100, 100, content}}, "/Group << /S /Transparency >>")
-}
-
-func TestRenderFileToDirWritesPages(t *testing.T) {
-	dir := t.TempDir()
-	pdfPath := filepath.Join(dir, "text.pdf")
-	if err := os.WriteFile(pdfPath, minimalPDF(), 0600); err != nil {
-		t.Fatal(err)
-	}
-	outDir := filepath.Join(dir, "out")
-	files, err := RenderFileToDir(context.Background(), pdfPath, outDir, Options{DPI: 72})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(files) != 1 || filepath.Base(files[0]) != "page-0001.png" {
-		t.Fatalf("files = %v", files)
-	}
-	data, err := os.ReadFile(files[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	im, err := png.Decode(bytes.NewReader(data))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if im.Bounds().Dx() != 200 || im.Bounds().Dy() != 100 {
-		t.Fatalf("bounds = %v", im.Bounds())
-	}
-	if !opaque(im) {
-		t.Fatal("rendered PNG must be opaque")
-	}
-	if c := color.RGBAModel.Convert(im.At(1, 1)).(color.RGBA); c != (color.RGBA{255, 255, 255, 255}) {
-		t.Fatalf("background = %v, want white", c)
-	}
-	ink := 0
-	for y := 0; y < 100; y++ {
-		for x := 0; x < 200; x++ {
-			if c := color.RGBAModel.Convert(im.At(x, y)).(color.RGBA); c != (color.RGBA{255, 255, 255, 255}) {
-				ink++
+func inkPixels(im image.Image) int {
+	n := 0
+	b := im.Bounds()
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			if im.At(x, y) != (color.RGBA{255, 255, 255, 255}) {
+				n++
 			}
 		}
 	}
-	if ink == 0 {
-		t.Fatal("expected visible text pixels")
+	return n
+}
+
+func renderOne(t *testing.T, r *Renderer, data []byte, o Options) Page {
+	t.Helper()
+	var got []Page
+	if err := r.Render(context.Background(), data, o, func(p Page) error {
+		got = append(got, p)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := RenderFileToDir(context.Background(), pdfPath, outDir, Options{DPI: 72}); err == nil {
-		t.Fatal("refuses to overwrite existing page PNG")
+	if len(got) != 1 {
+		t.Fatalf("pages = %d, want 1", len(got))
+	}
+	return got[0]
+}
+
+func TestRendererMetadata(t *testing.T) {
+	m := Info()
+	if m.Renderer != "pdfium-wasm" || m.GoPDFium != "v1.21.6" || m.Wazero != "v1.12.0" ||
+		!strings.Contains(m.PDFium, "8111") || len(m.WASMSHA256) != 64 {
+		t.Fatalf("unexpected metadata: %+v", m)
+	}
+	if strings.ToLower(m.WASMSHA256) != m.WASMSHA256 {
+		t.Fatal("wasm hash must be lowercase hex")
 	}
 }
 
-func TestTransparentPageCompositedOnWhite(t *testing.T) {
-	dir := t.TempDir()
-	pdfPath := filepath.Join(dir, "alpha.pdf")
-	if err := os.WriteFile(pdfPath, transparentPDF(), 0600); err != nil {
-		t.Fatal(err)
+func TestRenderTextVectorAndTransparent(t *testing.T) {
+	r := newRenderer(t)
+
+	text := renderOne(t, r, fixture(t, "text_vector.pdf"), Options{DPI: 72})
+	if text.Width != 200 || text.Height != 100 || text.WidthPt != 200 || text.HeightPt != 100 || text.Rotation != 0 {
+		t.Fatalf("text page = %+v", text)
 	}
-	files, err := RenderFileToDir(context.Background(), pdfPath, filepath.Join(dir, "out"), Options{DPI: 72})
-	if err != nil {
-		t.Fatal(err)
+	if !opaque(text.Image) || text.Image.RGBAAt(0, 0) != (color.RGBA{255, 255, 255, 255}) {
+		t.Fatal("text page must be opaque white")
 	}
-	f, err := os.Open(files[0])
-	if err != nil {
-		t.Fatal(err)
+	if inkPixels(text.Image) == 0 {
+		t.Fatal("expected visible text and vector pixels")
 	}
-	defer f.Close()
-	im, err := png.Decode(f)
-	if err != nil {
-		t.Fatal(err)
+	// Blue vector rectangle is in PDF coordinates x=130..180, y=20..50, which
+	// maps to top-left image rows y=50..80 on a 100 pt page.
+	if c := text.Image.RGBAAt(150, 65); c != (color.RGBA{0, 0, 255, 255}) {
+		t.Fatalf("blue rectangle = %v", c)
 	}
-	if !opaque(im) {
+
+	alpha := renderOne(t, r, fixture(t, "transparent.pdf"), Options{DPI: 72})
+	if alpha.Width != 120 || alpha.Height != 120 {
+		t.Fatalf("transparent page = %dx%d", alpha.Width, alpha.Height)
+	}
+	if !opaque(alpha.Image) {
 		t.Fatal("transparent page must be composited onto opaque white")
 	}
-	// 50% red over white is pink: R=255, G/B around 128 (not pure red, not transparent).
-	c := color.RGBAModel.Convert(im.At(50, 50)).(color.RGBA)
-	if c.R != 255 || c.G < 120 || c.G > 136 || c.B < 120 || c.B > 136 || c.A != 255 {
+	// 50% red over white is pink, not pure red and not transparent.
+	if c := alpha.Image.RGBAAt(60, 60); c.R != 255 || c.G < 120 || c.G > 136 || c.B < 120 || c.B > 136 || c.A != 255 {
 		t.Fatalf("alpha blend = %v, want pink opaque", c)
 	}
 }
 
-func TestMultiPageAndCancellation(t *testing.T) {
-	pdf := buildPDF([][3]any{
-		{100, 80, "BT /F1 12 Tf 5 30 Td (one) Tj ET"},
-		{60, 120, "0 0 1 rg 10 10 30 30 re f"},
-	}, "")
+func TestRenderImageSMask(t *testing.T) {
+	r := newRenderer(t)
+	p := renderOne(t, r, fixture(t, "image_smask.pdf"), Options{DPI: 72})
+	if p.Width != 120 || p.Height != 120 || !opaque(p.Image) {
+		t.Fatalf("page = %dx%d opaque=%v", p.Width, p.Height, opaque(p.Image))
+	}
+	// The 2x2 image is drawn over x=20..100, y=20..100 (PDF bottom-left
+	// coordinates, so top-left image rows are y=20..60). The top-right pixel
+	// has SMask alpha 0 and must show the white background.
+	checks := []struct {
+		x, y int
+		want color.RGBA
+		why  string
+	}{
+		{30, 30, color.RGBA{255, 0, 0, 255}, "top-left red image pixel"},
+		{60, 30, color.RGBA{255, 255, 255, 255}, "SMask transparent top-right pixel"},
+		{30, 60, color.RGBA{0, 0, 255, 255}, "bottom-left blue image pixel"},
+		{60, 60, color.RGBA{255, 0, 0, 255}, "bottom-right opaque red pixel"},
+	}
+	for _, c := range checks {
+		if got := p.Image.RGBAAt(c.x, c.y); got != c.want {
+			t.Errorf("%s at (%d,%d) = %v, want %v", c.why, c.x, c.y, got, c.want)
+		}
+	}
+	// 50% green rectangle over white near the top edge.
+	if c := p.Image.RGBAAt(20, 15); c.R < 120 || c.R > 136 || c.G != 255 || c.B < 120 || c.B > 136 || c.A != 255 {
+		t.Fatalf("transparent green overlay = %v", c)
+	}
+}
+
+func TestRenderRotationAndMultiPage(t *testing.T) {
+	r := newRenderer(t)
+	rot := renderOne(t, r, fixture(t, "rotated.pdf"), Options{DPI: 72})
+	if rot.Width != 100 || rot.Height != 200 || rot.WidthPt != 100 || rot.HeightPt != 200 || rot.Rotation != 90 {
+		t.Fatalf("rotated page = %+v", rot)
+	}
+	if !opaque(rot.Image) || inkPixels(rot.Image) == 0 {
+		t.Fatal("rotated page lost content or opacity")
+	}
+
+	rot144 := renderOne(t, r, fixture(t, "rotated.pdf"), Options{DPI: 144})
+	if rot144.Width != 200 || rot144.Height != 400 || rot144.Rotation != 90 {
+		t.Fatalf("rotated page at 144 DPI = %+v", rot144)
+	}
+
+	var pages []Page
+	if err := r.Render(context.Background(), fixture(t, "multipage_extra.pdf"), Options{DPI: 72}, func(p Page) error {
+		pages = append(pages, p)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	want := [][2]int{{100, 80}, {60, 120}, {120, 120}}
+	if len(pages) != len(want) {
+		t.Fatalf("pages = %d, want %d", len(pages), len(want))
+	}
+	for i, p := range pages {
+		if p.Number != i+1 || p.Width != want[i][0] || p.Height != want[i][1] || p.Rotation != 0 {
+			t.Fatalf("page %d = %+v, want %v", i+1, p, want[i])
+		}
+		if !opaque(p.Image) {
+			t.Fatalf("page %d is not opaque", i+1)
+		}
+	}
+}
+
+func TestNonEmbeddedCJKLacksGlyphs(t *testing.T) {
+	r := newRenderer(t)
+	p := renderOne(t, r, fixture(t, "cjk_nonembedded.pdf"), Options{DPI: 72})
+	if p.Width != 200 || p.Height != 100 || !opaque(p.Image) {
+		t.Fatalf("page = %+v", p)
+	}
+	// The WASM sandbox has no host fonts. Non-embedded CJK glyphs are missing
+	// and leave a blank page; keep this regression so the documented limitation
+	// is updated if the bundled PDFium fonts change.
+	if ink := inkPixels(p.Image); ink != 0 {
+		t.Fatalf("non-embedded CJK unexpectedly rendered %d non-white pixels", ink)
+	}
+}
+
+func TestEncryptedPDFRequiresPassword(t *testing.T) {
+	r := newRenderer(t)
+	data := fixture(t, "encrypted.pdf")
+
+	for _, tc := range []struct {
+		name string
+		opts Options
+	}{
+		{"no password", Options{DPI: 72}},
+		{"wrong password", Options{DPI: 72, Password: "wrong-secret"}},
+	} {
+		err := r.Render(context.Background(), data, tc.opts, func(Page) error { return nil })
+		if !errors.Is(err, ErrEncrypted) {
+			t.Fatalf("%s: err = %v, want ErrEncrypted", tc.name, err)
+		}
+		if strings.Contains(err.Error(), "wrong-secret") || strings.Contains(err.Error(), "secret") {
+			t.Fatalf("%s: error leaked password: %v", tc.name, err)
+		}
+	}
+
+	page := renderOne(t, r, data, Options{DPI: 72, Password: "secret"})
+	if page.Width != 200 || page.Height != 100 || inkPixels(page.Image) == 0 {
+		t.Fatalf("decrypted page did not render: %+v ink=%d", page, inkPixels(page.Image))
+	}
+}
+
+func TestInvalidInputsAndLimits(t *testing.T) {
 	dir := t.TempDir()
-	pdfPath := filepath.Join(dir, "two.pdf")
-	if err := os.WriteFile(pdfPath, pdf, 0600); err != nil {
+	ok := filepath.Join(dir, "ok.pdf")
+	if err := os.WriteFile(ok, fixture(t, "text_vector.pdf"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	outDir := filepath.Join(dir, "out")
-	files, err := RenderFileToDir(context.Background(), pdfPath, outDir, Options{DPI: 72})
+	if data, err := ReadFile(ok); err != nil || len(data) == 0 {
+		t.Fatalf("ReadFile ok = %d, %v", len(data), err)
+	}
+	for _, name := range []string{"missing.pdf", "empty.pdf"} {
+		path := filepath.Join(dir, name)
+		if name == "empty.pdf" {
+			if err := os.WriteFile(path, nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := ReadFile(path); !errors.Is(err, ErrPDF) {
+			t.Fatalf("%s: err = %v, want ErrPDF", name, err)
+		}
+	}
+	if os.Symlink(ok, filepath.Join(dir, "link.pdf")) == nil {
+		if _, err := ReadFile(filepath.Join(dir, "link.pdf")); !errors.Is(err, ErrPDF) {
+			t.Fatalf("symlink err = %v, want ErrPDF", err)
+		}
+	}
+	oversize := filepath.Join(dir, "oversize-bytes.pdf")
+	f, err := os.Create(oversize)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(files) != 2 || filepath.Base(files[0]) != "page-0001.png" || filepath.Base(files[1]) != "page-0002.png" {
-		t.Fatalf("files = %v", files)
-	}
-	for i, want := range [][2]int{{100, 80}, {60, 120}} {
-		f, err := os.Open(files[i])
-		if err != nil {
-			t.Fatal(err)
-		}
-		cfg, err := png.DecodeConfig(f)
+	if err := f.Truncate(MaxPDFBytes + 1); err != nil {
 		f.Close()
-		if err != nil || cfg.Width != want[0] || cfg.Height != want[1] {
-			t.Fatalf("page %d: cfg=%+v err=%v", i+1, cfg, err)
-		}
+		t.Fatal(err)
+	}
+	f.Close()
+	if _, err := ReadFile(oversize); !errors.Is(err, ErrPDF) {
+		t.Fatalf("oversize file err = %v, want ErrPDF", err)
 	}
 
-	// Cancelled before rendering: no files are left behind.
-	out2 := filepath.Join(dir, "cancelled")
+	r := newRenderer(t)
+	if err := r.Render(context.Background(), nil, Options{}, func(Page) error { return nil }); !errors.Is(err, ErrPDF) {
+		t.Fatalf("empty data err = %v", err)
+	}
+	if err := r.Render(context.Background(), make([]byte, MaxPDFBytes+1), Options{}, func(Page) error { return nil }); !errors.Is(err, ErrPDF) {
+		t.Fatalf("oversize data err = %v", err)
+	}
+	if err := r.Render(context.Background(), fixture(t, "text_vector.pdf"), Options{DPI: 601}, func(Page) error { return nil }); err == nil {
+		t.Fatal("DPI 601 must fail")
+	}
+	if err := r.Render(context.Background(), fixture(t, "text_vector.pdf"), Options{DPI: -1}, func(Page) error { return nil }); err == nil {
+		t.Fatal("negative DPI must fail")
+	}
+	corrupt := []byte("%PDF-1.7 broken")
+	if err := r.Render(context.Background(), corrupt, Options{DPI: 72}, func(Page) error { return nil }); err == nil || errors.Is(err, ErrEncrypted) {
+		t.Fatalf("corrupt PDF err = %v", err)
+	}
+	// A 3000 x 3000 pt page at 144 DPI is 6000 x 6000 pixels > MaxPixels.
+	if err := r.Render(context.Background(), fixture(t, "oversize.pdf"), Options{DPI: 144}, func(Page) error { return nil }); !errors.Is(err, ErrLimit) {
+		t.Fatalf("oversize page err = %v, want ErrLimit", err)
+	}
+}
+
+func TestCancelBetweenPagesAndReuse(t *testing.T) {
+	r := newRenderer(t)
+	data := fixture(t, "multipage.pdf")
+
 	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	if _, err := RenderFileToDir(ctx, pdfPath, out2, Options{DPI: 72}); !errors.Is(err, context.Canceled) {
-		t.Fatalf("err = %v, want context.Canceled", err)
-	}
-	if entries, _ := os.ReadDir(out2); len(entries) != 0 {
-		t.Fatalf("cancelled render wrote %v", entries)
-	}
-
-	// Cancellation observed between pages removes the partial page file.
-	r, err := New(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer r.Close()
-	ctx2, cancel2 := context.WithCancel(context.Background())
-	out3 := filepath.Join(dir, "cancel-between")
-	if err := os.MkdirAll(out3, 0700); err != nil {
-		t.Fatal(err)
-	}
 	seen := 0
-	err = r.Render(ctx2, pdf, Options{DPI: 72}, func(page Page) error {
+	err := r.Render(ctx, data, Options{DPI: 72}, func(p Page) error {
 		seen++
-		cancel2()
+		cancel()
 		return nil
 	})
 	if !errors.Is(err, context.Canceled) || seen != 1 {
-		t.Fatalf("err=%v seen=%d", err, seen)
+		t.Fatalf("cancel between pages: err=%v seen=%d", err, seen)
 	}
-}
 
-func TestInvalidInputs(t *testing.T) {
-	dir := t.TempDir()
-	if _, err := RenderFileToDir(context.Background(), filepath.Join(dir, "missing.pdf"), filepath.Join(dir, "out"), Options{}); err == nil {
-		t.Fatal("missing file must fail")
+	// Cancelled before rendering: no pages emitted.
+	ctx2, cancel2 := context.WithCancel(context.Background())
+	cancel2()
+	if err := r.Render(ctx2, data, Options{DPI: 72}, func(Page) error {
+		t.Fatal("emitted page for cancelled context")
+		return nil
+	}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("pre-cancelled err = %v", err)
 	}
-	empty := filepath.Join(dir, "empty.pdf")
-	if err := os.WriteFile(empty, nil, 0600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := RenderFileToDir(context.Background(), empty, filepath.Join(dir, "out"), Options{}); err == nil {
-		t.Fatal("empty file must fail")
-	}
-	bad := filepath.Join(dir, "bad.pdf")
-	if err := os.WriteFile(bad, []byte("%PDF-1.7 broken"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := RenderFileToDir(context.Background(), bad, filepath.Join(dir, "out"), Options{}); err == nil {
-		t.Fatal("corrupt PDF must fail")
-	}
-	ok := filepath.Join(dir, "ok.pdf")
-	if err := os.WriteFile(ok, minimalPDF(), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := RenderFileToDir(context.Background(), ok, filepath.Join(dir, "out"), Options{DPI: 601}); err == nil {
-		t.Fatal("DPI 601 must fail")
-	}
-	// A page that exceeds MaxPixels at the requested DPI is rejected before
-	// PDFium allocates the bitmap.
-	big := filepath.Join(dir, "big.pdf")
-	huge := buildPDF([][3]any{{3000, 3000, "0 0 0 rg 0 0 10 10 re f"}}, "")
-	if err := os.WriteFile(big, huge, 0600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := RenderFileToDir(context.Background(), big, filepath.Join(dir, "big-out"), Options{DPI: 144}); !errors.Is(err, errLimit) {
-		t.Fatalf("err = %v, want errLimit", err)
-	}
-	if entries, _ := os.ReadDir(filepath.Join(dir, "big-out")); len(entries) != 0 {
-		t.Fatalf("oversized render wrote %v", entries)
-	}
-}
 
-func TestRendererReuseAndClose(t *testing.T) {
-	r, err := New(context.Background())
-	if err != nil {
-		t.Fatal(err)
+	// Emit error propagates and the renderer remains reusable.
+	if err := r.Render(context.Background(), data, Options{DPI: 72}, func(Page) error {
+		return errors.New("stop")
+	}); err == nil || err.Error() != "stop" {
+		t.Fatalf("emit error = %v", err)
 	}
 	pages := 0
-	if err := r.Render(context.Background(), minimalPDF(), Options{DPI: 72}, func(Page) error { pages++; return nil }); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.Render(context.Background(), minimalPDF(), Options{DPI: 72}, func(Page) error { pages++; return nil }); err != nil {
-		t.Fatal(err)
-	}
-	if pages != 2 {
-		t.Fatalf("pages = %d", pages)
+	if err := r.Render(context.Background(), data, Options{DPI: 72}, func(Page) error { pages++; return nil }); err != nil || pages != 2 {
+		t.Fatalf("reuse: pages=%d err=%v", pages, err)
 	}
 	if err := r.Close(); err != nil {
 		t.Fatal(err)
@@ -278,7 +322,7 @@ func TestRendererReuseAndClose(t *testing.T) {
 	if err := r.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.Render(context.Background(), minimalPDF(), Options{DPI: 72}, func(Page) error { return nil }); err == nil {
+	if err := r.Render(context.Background(), data, Options{DPI: 72}, func(Page) error { return nil }); err == nil {
 		t.Fatal("closed renderer must fail")
 	}
 }

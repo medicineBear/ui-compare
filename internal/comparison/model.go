@@ -18,6 +18,8 @@ type Options struct {
 	Folder         *RunFolder
 	Threshold      int
 	Missing        bool
+	// DPI is only used by the pdf mode; zero selects pdfrender.DefaultDPI.
+	DPI int
 	// Nil keeps the original replay mapping. An empty map removes all pairs.
 	Pairs map[string]string
 }

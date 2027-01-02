@@ -37,8 +37,13 @@ func runTask(ctx context.Context, o Options, notify func(Progress), produce Prod
 	if o.Threshold < 0 || o.Threshold > 255 {
 		return nil, errors.New("阈值应在 0 至 255 之间")
 	}
-	if o.Mode != "images" && o.Mode != "demo" && o.Mode != "replay" && produce == nil {
+	if o.Mode != "images" && o.Mode != "demo" && o.Mode != "replay" && o.Mode != "pdf" && produce == nil {
 		return nil, errors.New("请选择离线对比方式")
+	}
+	if o.Mode == "pdf" {
+		if err := normalizePDFOptions(&o); err != nil {
+			return nil, err
+		}
 	}
 	out, err := newRun(o)
 	if err != nil {
@@ -118,6 +123,11 @@ func runInDir(ctx context.Context, o Options, out *runOutput, notify func(Progre
 		}
 		r.ComparisonStatus, r.Verdict = r.Status, "unknown"
 		r.Errors = append(r.Errors, err.Error())
+		if o.Mode == "pdf" {
+			cleanupPDFEvidence(ctx, dir)
+			r.Regions = []*Row{}
+			r.EvidenceBytes = 0
+		}
 	} else {
 		progress.Percent = 100
 	}
@@ -127,6 +137,11 @@ func runInDir(ctx context.Context, o Options, out *runOutput, notify func(Progre
 		r.Status, r.ComparisonStatus, r.Verdict = "failed", "failed", "unknown"
 		r.Errors = append(r.Errors, errWrite.Error())
 		progress.Stage = r.Status
+		if o.Mode == "pdf" {
+			cleanupPDFEvidence(ctx, dir)
+			r.Regions = []*Row{}
+			r.EvidenceBytes = 0
+		}
 	}
 	if e := writeJSON(ctx, filepath.Join(dir, "manifest.json"), r); e != nil {
 		return r, e
@@ -184,6 +199,10 @@ func execute(ctx context.Context, o Options, r *Result, update func(string, int)
 			if err := writeJSON(ctx, filepath.Join(r.Dir, "pairings.json"), map[string]any{"pairs": o.Pairs}); err != nil {
 				return err
 			}
+		}
+	} else if o.Mode == "pdf" {
+		if err := generatePDF(ctx, o, r.Dir, update); err != nil {
+			return err
 		}
 	} else if err := generate(ctx, o, r.Dir); err != nil {
 		return err
