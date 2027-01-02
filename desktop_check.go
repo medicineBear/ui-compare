@@ -126,7 +126,7 @@ func desktopSelfTest(ctx context.Context, out io.Writer) int {
 		case passed := <-done:
 			if passed {
 				code.Store(0)
-				fmt.Fprintln(out, "桌面自检通过，已验证场景加载、标签刷新与交换、合成差异报告")
+				fmt.Fprintln(out, "桌面自检通过，已验证配置文件加载、标签刷新与交换、合成差异报告")
 			}
 		case <-ctx.Done():
 			code.Store(130)

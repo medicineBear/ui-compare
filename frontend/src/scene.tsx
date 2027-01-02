@@ -54,7 +54,7 @@ export const configParameters: ConfigParameter[] = [
   {
     name: 'after',
     required: true,
-    description: '新版入口地址；校验规则与 before 相同，登录复核时须与旧版入口匹配。',
+    description: '新版入口地址；校验规则与 before 相同，登录复核时须与新版入口匹配。',
     example: '"after": "https://new.example.test/list"',
   },
   {
@@ -264,7 +264,7 @@ export function ImportedScene({ scene, busy, error, pick, clear, showPick = true
       {scene && <div className="import-summary" role="status">
         <div className="actions">
           <strong>{scene.scenario}</strong>
-          <button type="button" className="secondary" disabled={busy} title="取消导入" onClick={() => { void clear() }}>清除配置</button>
+          <button type="button" className="secondary" disabled={busy} title="清除配置" onClick={() => { void clear() }}>清除配置</button>
         </div>
         <dl>
           <div><dt>旧版来源</dt><dd><code>{scene.before}</code></dd></div>
