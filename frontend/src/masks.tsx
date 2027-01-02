@@ -5,9 +5,10 @@ const times = { off: '正常对比', seconds: '只忽略秒数', time: '忽略�
 type Mode = keyof typeof times
 export type MaskOptions = {
   ignoreTime: Mode
+  defaultMasks: boolean
   valueMasks: { dates: boolean, rules: string[] }
 }
-export const defaultMasks: MaskOptions = { ignoreTime: 'off', valueMasks: { dates: false, rules: [] } }
+export const defaultMasks: MaskOptions = { ignoreTime: 'off', defaultMasks: false, valueMasks: { dates: false, rules: [] } }
 
 type SettingsProps = { value: MaskOptions, onChange: (value: MaskOptions) => void, disabled?: boolean }
 type Profiles = { names: string[], revision: string, profile?: MaskOptions }
@@ -39,6 +40,8 @@ export function MaskSettings({ value, onChange, disabled }: SettingsProps) {
   const count = value.valueMasks.rules.length + Number(value.valueMasks.dates)
   return <div className="mask-settings">
     <TimeMode value={value} onChange={onChange} disabled={disabled}/>
+    <label className="mask-default"><input type="checkbox" checked={!!value.defaultMasks} disabled={disabled}
+      onChange={e => onChange({ ...value, defaultMasks: e.target.checked })}/> 默认遮挡敏感控件/隐私元素</label>
     <button type="button" className="secondary" disabled={disabled} aria-haspopup="dialog" onClick={() => setOpened(true)}>
       自定义遮挡{count ? '（' + count + '）' : ''}
     </button>
@@ -93,6 +96,7 @@ export function MaskEditor({ value, onChange, close }: SettingsProps & { close: 
     try {
       const profile: MaskOptions = {
         ignoreTime: draft.ignoreTime,
+        defaultMasks: !!draft.defaultMasks,
         valueMasks: { dates: draft.valueMasks.dates, rules: text.split(/\r?\n/).map(s => s.trim()).filter(Boolean) },
       }
       const changed = action === 'save' || action === 'rename'
@@ -142,10 +146,12 @@ export function MaskEditor({ value, onChange, close }: SettingsProps & { close: 
       <h2 id="mask-title">自定义遮挡</h2>
       <button type="button" aria-label="关闭遮挡设置" disabled={busy} onClick={close}>×</button>
     </div>
-    <p>仅用于已授权的页面和框架，两侧同时生效。输入控件默认遮挡。</p>
+    <p>仅用于已授权的页面和框架，两侧同时生效。默认不自动遮挡，可在下方开启敏感控件和隐私元素遮挡。</p>
     <fieldset disabled={locked} className="mask-config">
       <div className="mask-row">
         <TimeMode value={draft} onChange={edit}/>
+        <label><input type="checkbox" checked={!!draft.defaultMasks}
+          onChange={e => edit({ ...draft, defaultMasks: e.target.checked })}/> 默认遮挡敏感控件/隐私元素</label>
         <label><input type="checkbox" checked={draft.valueMasks.dates}
           onChange={e => edit({ ...draft, valueMasks: { ...draft.valueMasks, dates: e.target.checked } })}/> 忽略全部日期</label>
         <span className="mask-example" aria-label="时间遮挡示例">
@@ -165,7 +171,7 @@ export function MaskEditor({ value, onChange, close }: SettingsProps & { close: 
         <div><code>{'{列}订单号'}</code>遮挡简单表格中该列的数据文字，保留表头</div>
         <div><code>{'class:order-row'}</code>遮挡所有 class 含该名称的元素矩形，遍历开放 Shadow DOM</div>
         <div><code>{'tag:iframe'}</code>遮挡指定标签的元素矩形，如 input、select、button、textarea、iframe</div>
-        <p>也可填写固定文字，区分大小写。class 与 tag 名称仅用字母、数字、连字符和下划线，不做 CSS 选择器、伪类、后代组合或脚本求值；class 名区分大小写，标签名不区分大小写。规则未命中不会中止采集，请核对报告中的命中编号和灰色区域。图片、画布、跨节点文字和合并表格可能无法识别。</p>
+        <p>也可填写固定文字，区分大小写。class 与 tag 名称仅用字母、数字、连字符和下划线，不做 CSS 选择器、伪类、后代组合或脚本求值；class 名区分大小写，标签名不区分大小写。规则未命中不会中止采集，请核对报告中的命中编号和灰色区域。默认遮挡开关默认关闭，开启后才额外遮挡敏感控件和带 data-private 的元素；检测到可见密码框或验证码输入框时仍会停止采集。图片、画布、跨节点文字和合并表格可能无法识别。</p>
       </details>
       <div className="mask-save">
         <label htmlFor="mask-names"><strong>本机方案</strong></label>

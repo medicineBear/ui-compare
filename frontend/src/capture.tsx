@@ -62,7 +62,7 @@ const validThreshold = (text: string) => /^\d{1,3}$/.test(text) && +text <= 255
 export function captureInput(access: Access | undefined, draft: Draft) {
   if (!access || !draft.confirmed || !validThreshold(draft.threshold)) return
   return { ...access, confirmed: true, scope: draft.scope, threshold: +draft.threshold,
-    ignoreTime: draft.masks.ignoreTime, valueMasks: draft.masks.valueMasks }
+    ignoreTime: draft.masks.ignoreTime, defaultMasks: !!draft.masks.defaultMasks, valueMasks: draft.masks.valueMasks }
 }
 
 async function request(action?: Action, body = {}): Promise<CaptureState> {
@@ -225,7 +225,7 @@ export function CaptureWorkspace({ task, access, busy, checking, change, scope: 
         </>}
         <OutputSettings task={task} output={task.output} disabled={busy} change={change} settings={settings}/>
         {access && <>
-          <p className="hint">输入控件默认遮挡，其他业务文字可能保存在本机报告中。采集会自动滚动并尝试恢复位置。</p>
+          <p className="hint">默认不自动遮挡输入控件和隐私元素，可在遮挡设置中开启。可见密码框或验证码输入框仍会阻止采集；其他业务文字可能保存在本机报告中。采集会自动滚动并尝试恢复位置。</p>
           <div className="actions capture-actions">
             <label><input type="checkbox" disabled={busy} checked={confirmed}
               onChange={e => setReview(e.target.checked ? access.review : '')}/>

@@ -30,7 +30,8 @@ test('探测通过后才能采集，待确认和阻止状态不放行，界面�
   assert.match(blocked, /页面缩放不同/)
   assert.doesNotMatch(blocked, /opaque-review/)
   const html = render(task)
-  for (const text of ['自动识别', '整页', '弹窗', '手动点选', '自定义遮挡', '差异阈值', '保存目录']) assert.ok(html.includes(text), text)
+  for (const text of ['自动识别', '整页', '弹窗', '手动点选', '自定义遮挡', '默认遮挡敏感控件/隐私元素', '默认不自动遮挡', '差异阈值', '保存目录']) assert.ok(html.includes(text), text)
+  assert.doesNotMatch(html, /type="checkbox" checked=""\/> 默认遮挡敏感控件\/隐私元素/)
   assert.match(html, /disabled=""[^>]*>开始采集/)
   assert.doesNotMatch(html, /opaque-review|left-key|right-key|<script|<iframe/)
   assert.match(render({ ...task, scope: 'manual' }), /点选旧版和新版/)
@@ -49,6 +50,10 @@ test('请求限定为已核对的绑定、范围、整数阈值和本次遮挡�
       ...pair, review: probe.review, confirmed: true, scope: 'manual', threshold: +threshold, ...defaultMasks,
     })
   }
+  assert.deepEqual(captureInput(access, { ...draft, masks: { ...defaultMasks, defaultMasks: true } }), {
+    ...pair, review: probe.review, confirmed: true, scope: 'auto', threshold: 12,
+    ignoreTime: 'off', defaultMasks: true, valueMasks: { dates: false, rules: [] },
+  })
 })
 
 test('连接前可设置输出，预览期间锁定已确认的目录', () => {

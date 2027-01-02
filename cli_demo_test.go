@@ -218,8 +218,8 @@ func TestLocalDemoCLI(t *testing.T) {
 				}
 				for _, row := range r.Regions {
 					if row.Key == "初始视口" {
-						if row.Sides["before"].Excluded == 0 || row.Sides["after"].Excluded == 0 {
-							t.Fatal("input not masked")
+						if row.Sides["before"].Excluded != 0 || row.Sides["after"].Excluded != 0 {
+							t.Fatal("default masks must be disabled unless enabled")
 						}
 					} else if row.Key != key || row.Changed == nil || *row.Changed != 800 || !slices.Equal(row.Boxes, [][4]int{{140, 610, 40, 20}}) || !slices.Equal(row.Sides["before"].Size, []int{2440, 1900}) {
 						t.Fatal("wrong nested grid")

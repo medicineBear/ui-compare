@@ -56,7 +56,7 @@ func TestLocalConfiguredCapture(t *testing.T) {
 	})
 	origin := strings.Replace(m.active.bound[0].tab.Origin, "127.0.0.1", "localhost", 1)
 	cfg := localConfig(t, m, fmt.Sprintf(`"allow":[%q],"scope":"page","state":{"selector":".record"},
-		"ignoreTime":"seconds","valueMasks":{"rules":["synthetic-{数字}"]},"masks":[{"selector":"#chart"}],
+		"ignoreTime":"seconds","defaultMasks":true,"valueMasks":{"rules":["synthetic-{数字}"]},"masks":[{"selector":"#chart"}],
 		"maxTiles":1,"regions":[],"bindings":{"R001":"R002"},"pending":[
 		{"side":"before","id":"R001","category":"ambiguous","target":{"frames":[".before"],"selector":"section","insets":[2,0,0,0]}},
 		{"side":"after","id":"R002","category":"ambiguous","target":{"frames":["#panel >> css=.after"],"selector":"section","insets":[2,0,0,0]}}]`, origin))

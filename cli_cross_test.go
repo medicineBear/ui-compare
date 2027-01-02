@@ -88,7 +88,7 @@ func TestLocalCLICrossFrame(t *testing.T) {
 	}))
 	defer site.Close()
 	cross := strings.Replace(site.URL, "127.0.0.1", "localhost", 1)
-	scene := fmt.Sprintf(`{"scenario":"test","before":"%s/before","after":"%s/after","allow":[%q],"masks":[{"selector":"h3"}]}`, site.URL, site.URL, cross)
+	scene := fmt.Sprintf(`{"scenario":"test","before":"%s/before","after":"%s/after","allow":[%q],"defaultMasks":true,"masks":[{"selector":"h3"}]}`, site.URL, site.URL, cross)
 	if err := os.WriteFile("scene.json", []byte(scene), 0600); err != nil {
 		t.Fatal(err)
 	}

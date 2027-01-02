@@ -1,4 +1,4 @@
-({ignoreTime, valueMasks, required}, textRanges, locate) => {
+({ignoreTime, valueMasks, required, defaultMasks = false}, textRanges, locate) => {
   // Keep all business values in the approved document. No DOM, styles,
   // selections, input values or user events are changed by this probe.
   const width = innerWidth, height = innerHeight, rects = [];
@@ -60,7 +60,9 @@
             matched = true;
           }
         }
-        if (matched || e.matches('input,textarea,select,[contenteditable],[data-private]')) protect(e);
+        // Default control/privacy masking is opt-in; password detection above
+        // still stops capture even when it is disabled.
+        if (matched || (defaultMasks && e.matches('input,textarea,select,[contenteditable],[data-private]'))) protect(e);
       }
     }
     for (const selector of required) {

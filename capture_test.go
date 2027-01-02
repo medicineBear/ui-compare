@@ -67,7 +67,7 @@ func TestDesktopCaptureRequests(t *testing.T) {
 	for _, name := range []string{"../sensitive-value", "CON.txt", "a."} {
 		liveRequest(t, h, "/run", strings.Replace(base, "{", `{"runName":"`+name+`",`, 1), 400)
 	}
-	for _, change := range [][2]string{{"true", "false"}, {"manual", "custom"}, {`"b"`, `"a"`}, {"12", "256"}, {"off", "invalid"}, {"sensitive-value", "{列}"}, {`"rules"`, `"other"`}, {`"review"`, `"path"`}} {
+	for _, change := range [][2]string{{"true", "false"}, {"manual", "custom"}, {`"b"`, `"a"`}, {"12", "256"}, {"off", "invalid"}, {`"ignoreTime":"off"`, `"ignoreTime":"off","defaultMasks":"yes"`}, {"sensitive-value", "{列}"}, {`"rules"`, `"other"`}, {`"review"`, `"path"`}} {
 		liveRequest(t, h, "/run", strings.Replace(base, change[0], change[1], 1), 400)
 	}
 	if !liveRequest(t, h, "/run", base, 200).Running {

@@ -82,12 +82,13 @@ func TestMaskProfilesElementRulesCompatibility(t *testing.T) {
 		t.Fatalf("legacy profile not listed: %v", err)
 	}
 	loaded, err := s.handle("load", maskRequest{Revision: list.Revision, Name: "Legacy"})
-	if err != nil || loaded.Profile == nil || !slices.Equal(loaded.Profile.ValueMasks.Rules, []string{"legacy-{数字}"}) {
+	if err != nil || loaded.Profile == nil || loaded.Profile.DefaultMasks ||
+		!slices.Equal(loaded.Profile.ValueMasks.Rules, []string{"legacy-{数字}"}) {
 		t.Fatal("legacy profile did not load")
 	}
-	element := `{"ignoreTime":"seconds","valueMasks":{"dates":false,"rules":[" class:order-row ","tag:iframe","class:order-row","class:row_2-3"]}}`
+	element := `{"ignoreTime":"seconds","defaultMasks":true,"valueMasks":{"dates":false,"rules":[" class:order-row ","tag:iframe","class:order-row","class:row_2-3"]}}`
 	checked, err := s.handle("check", maskRequest{Profile: json.RawMessage(element)})
-	if err != nil || checked.Profile == nil ||
+	if err != nil || checked.Profile == nil || !checked.Profile.DefaultMasks ||
 		!slices.Equal(checked.Profile.ValueMasks.Rules, []string{"class:order-row", "tag:iframe", "class:row_2-3"}) {
 		t.Fatal("temporary element rules did not normalize")
 	}
@@ -104,13 +105,18 @@ func TestMaskProfilesElementRulesCompatibility(t *testing.T) {
 		t.Fatal("restart did not preserve saved element profile")
 	}
 	got, err := restarted.handle("load", maskRequest{Revision: after.Revision, Name: "Element"})
-	if err != nil || got.Profile == nil ||
+	if err != nil || got.Profile == nil || !got.Profile.DefaultMasks ||
 		!slices.Equal(got.Profile.ValueMasks.Rules, []string{"class:order-row", "tag:iframe", "class:row_2-3"}) {
 		t.Fatal("saved element profile changed after restart")
 	}
 	old, err := restarted.handle("load", maskRequest{Revision: after.Revision, Name: "Legacy"})
-	if err != nil || old.Profile == nil || !slices.Equal(old.Profile.ValueMasks.Rules, []string{"legacy-{数字}"}) {
+	if err != nil || old.Profile == nil || old.Profile.DefaultMasks ||
+		!slices.Equal(old.Profile.ValueMasks.Rules, []string{"legacy-{数字}"}) {
 		t.Fatal("legacy profile changed after saving element profile")
+	}
+	if _, err := restarted.handle("check", maskRequest{
+		Profile: json.RawMessage(`{"ignoreTime":"off","defaultMasks":null,"valueMasks":{"dates":false,"rules":[]}}`)}); err != errMaskFormat {
+		t.Fatal("accepted null default mask switch")
 	}
 	for _, invalid := range []string{
 		`{"ignoreTime":"off","valueMasks":{"dates":false,"rules":["class:row:hover"]}}`,
@@ -186,7 +192,7 @@ func TestMaskCorruptionAndStaleWriter(t *testing.T) {
 	if err = os.Remove(filepath.Join(dir, maskFile+".tmp")); err != nil {
 		t.Fatal(err)
 	}
-	for _, bad := range []string{"broken", "null", "[]", `{"A":null}`, `{"A":` + testProfile + `,"A":` + testProfile + `}`, `{"bad":{"ignoreTime":"off","valueMasks":{"rules":null}}}`, `{"A":{"ignoreTime":"all","valueMasks":{}}}`, `{"A":{"ignoreTime":"seconds","valueMasks":{"unknown":true}}}`, `{"A":{"ignoreTime":"off","valueMasks":{"rules":["{编号}"]}}}`} {
+	for _, bad := range []string{"broken", "null", "[]", `{"A":null}`, `{"A":` + testProfile + `,"A":` + testProfile + `}`, `{"bad":{"ignoreTime":"off","valueMasks":{"rules":null}}}`, `{"A":{"ignoreTime":"all","valueMasks":{}}}`, `{"A":{"ignoreTime":"seconds","valueMasks":{"unknown":true}}}`, `{"A":{"ignoreTime":"off","valueMasks":{"rules":["{编号}"]}}}`, `{"A":{"ignoreTime":"off","defaultMasks":null,"valueMasks":{}}}`, `{"A":{"ignoreTime":"off","defaultMasks":"yes","valueMasks":{}}}`, `{"A":{"ignoreTime":"off","defaultMasks":true,"valueMasks":{},"unknown":true}}`, `{"A":{"ignoreTime":"off","defaultMasks":true,"defaultMasks":false,"valueMasks":{}}}`} {
 		path := filepath.Join(dir, maskFile)
 		if err := os.WriteFile(path, []byte(bad), 0600); err != nil {
 			t.Fatal(err)

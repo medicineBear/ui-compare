@@ -75,15 +75,35 @@ func maskObject(data []byte) (map[string]json.RawMessage, error) {
 	return out, nil
 }
 
-// class:/tag: element rules stay in the existing valueMasks.rules string list,
-// so the profile schema and older saved files remain unchanged.
+// class:/tag: element rules stay in the existing valueMasks.rules string list.
+// defaultMasks is optional so older saved files keep loading with it disabled.
 func maskProfile(raw []byte) (capture.MaskOptions, error) {
 	var options capture.MaskOptions
 	fields, err := maskObject(raw)
-	if err != nil || len(fields) != 2 || json.Unmarshal(fields["ignoreTime"], &options.IgnoreTime) != nil || options.IgnoreTime == "" {
+	if err != nil {
 		return options, errMaskFormat
 	}
-	masks, err := maskObject(fields["valueMasks"])
+	for key := range fields {
+		switch key {
+		case "ignoreTime", "defaultMasks", "valueMasks":
+		default:
+			return options, errMaskFormat
+		}
+	}
+	ignoreTime, ok := fields["ignoreTime"]
+	if !ok || string(ignoreTime) == "null" || json.Unmarshal(ignoreTime, &options.IgnoreTime) != nil || options.IgnoreTime == "" {
+		return options, errMaskFormat
+	}
+	if defaults, ok := fields["defaultMasks"]; ok {
+		if string(defaults) == "null" || json.Unmarshal(defaults, &options.DefaultMasks) != nil {
+			return options, errMaskFormat
+		}
+	}
+	valueMasks, ok := fields["valueMasks"]
+	if !ok {
+		return options, errMaskFormat
+	}
+	masks, err := maskObject(valueMasks)
 	if err != nil {
 		return options, errMaskFormat
 	}

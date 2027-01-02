@@ -28,6 +28,7 @@ type autoScene struct {
 	DialogSelector         map[string]string `json:"dialogSelector,omitempty"`
 	RequiresDialogSelector bool              `json:"requiresDialogSelector,omitempty"`
 	IgnoreTime             string            `json:"ignoreTime"`
+	DefaultMasks           bool              `json:"defaultMasks,omitempty"`
 	ValueMasks             struct {
 		Dates bool `json:"dates"`
 	} `json:"valueMasks"`
@@ -97,7 +98,8 @@ func (c Config) autoScene() (*autoScene, error) {
 	}
 	out := &autoScene{
 		Scenario: c.Scenario, Before: urls[0].origin + urls[0].path, After: urls[1].origin + urls[1].path, Allow: c.Allow, Scope: c.Scope,
-		IgnoreTime: options.IgnoreTime, RequiresValueMasks: c.RequiresValueMasks || len(options.ValueMasks.Rules) > 0,
+		IgnoreTime: options.IgnoreTime, DefaultMasks: options.DefaultMasks,
+		RequiresValueMasks: c.RequiresValueMasks || len(options.ValueMasks.Rules) > 0,
 		RequiresDialogSelector: c.RequiresDialogSelector, MaxTiles: min(c.MaxTiles, 100), Timeout: min(c.Timeout, 600),
 		Regions: make([]Rule, 0, len(c.Regions)), Pending: make([]ConfigPending, 0, len(c.Pending)),
 		DiscoveryIssues: discoveryWarnings(len(c.DiscoveryIssues)),

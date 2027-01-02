@@ -35,7 +35,7 @@ func TestLocalManualSelection(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
 	defer cancel()
 	opts := CaptureOptions{Access: a, Scope: "manual", Output: t.TempDir(), Threshold: 12,
-		MaskOptions: capture.MaskOptions{ValueMasks: capture.ValueMasks{Rules: []string{"hidden-value"}}}}
+		MaskOptions: capture.MaskOptions{DefaultMasks: true, ValueMasks: capture.ValueMasks{Rules: []string{"hidden-value"}}}}
 	v, err := m.Preview(ctx, opts, nil, "", nil)
 	if err != nil {
 		t.Fatal("initial", err)

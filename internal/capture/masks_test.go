@@ -50,11 +50,11 @@ func TestMaskNormalization(t *testing.T) {
 }
 
 func TestMaskElementRules(t *testing.T) {
-	o := MaskOptions{ValueMasks: ValueMasks{Dates: true, Rules: []string{
+	o := MaskOptions{DefaultMasks: true, ValueMasks: ValueMasks{Dates: true, Rules: []string{
 		" class:order-row ", "tag:iframe", "class:order-row", "tag:INPUT", "class:row_2-3", "tag:button",
 	}}}
 	n, err := o.Normalize()
-	if err != nil || !slices.Equal(n.ValueMasks.Rules, []string{"class:order-row", "tag:iframe", "tag:INPUT", "class:row_2-3", "tag:button"}) {
+	if err != nil || !n.DefaultMasks || !slices.Equal(n.ValueMasks.Rules, []string{"class:order-row", "tag:iframe", "tag:INPUT", "class:row_2-3", "tag:button"}) {
 		t.Fatal("incorrect normalized element rules")
 	}
 	// Each rule slot keeps its number, including class/tag rules when mixed
@@ -112,13 +112,16 @@ func TestMaskExpression(t *testing.T) {
 	if err != nil || strings.Contains(code, "</script>") || !strings.Contains(code, `\u003c/script\u003e`) || !strings.Contains(code, `"ignoreTime":"seconds"`) {
 		t.Fatal("mask expression did not encode data safely")
 	}
+	if !strings.Contains(code, `"defaultMasks":false`) {
+		t.Fatal("default masks must be disabled unless enabled")
+	}
 	if _, err := o.Expression([]string{"  "}); !errors.Is(err, ErrMask) {
 		t.Fatal("empty required selector accepted")
 	}
-	o = MaskOptions{ValueMasks: ValueMasks{Rules: []string{"class:order-row", "tag:iframe"}}}
+	o = MaskOptions{DefaultMasks: true, ValueMasks: ValueMasks{Rules: []string{"class:order-row", "tag:iframe"}}}
 	code, err = o.Expression(nil)
 	if err != nil || !strings.Contains(code, `"class:order-row"`) || !strings.Contains(code, `"tag:iframe"`) ||
-		!strings.Contains(code, `"required":[]`) {
+		!strings.Contains(code, `"required":[]`) || !strings.Contains(code, `"defaultMasks":true`) {
 		t.Fatal("element rules were not encoded as data")
 	}
 }

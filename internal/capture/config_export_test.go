@@ -53,6 +53,7 @@ func exportedScene(t *testing.T, c *Config) []byte {
 func TestConfigExportRoundTrip(t *testing.T) {
 	c := discoveredScene()
 	c.IgnoreTime = "time"
+	c.DefaultMasks = true
 	c.ValueMasks.Dates = true
 	c.State = &Rule{Before: Target{Selector: "h3"}, After: Target{Selector: "h3"}}
 	c.Masks = []Rule{{Before: Target{Selector: structuralGrid}, After: Target{Selector: structuralGrid}}}
@@ -64,6 +65,7 @@ func TestConfigExportRoundTrip(t *testing.T) {
 	if read.Before != "https://old.test/orders/list" || read.After != "https://new.test/orders/%2F" ||
 		!slices.Equal(read.Allow, []string{"http://sheet.test:8080"}) || read.Scope != c.Scope || read.Scenario != c.Scenario ||
 		read.Timeout != c.Timeout || read.MaxTiles != c.MaxTiles || read.IgnoreTime != c.IgnoreTime || !read.ValueMasks.Dates ||
+		!read.DefaultMasks ||
 		!reflect.DeepEqual(c.Regions, read.Regions) || !reflect.DeepEqual(c.Masks, read.Masks) ||
 		!reflect.DeepEqual(c.State, read.State) || len(read.Pending) != 1 || len(read.DiscoveryIssues) != 1 ||
 		!reflect.DeepEqual(read.Pending[0].Target, c.Pending[0].Target) {

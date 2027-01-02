@@ -20,8 +20,9 @@ import (
 // MaskOptions is for private configuration and in-memory requests only.
 // Always use Stats, never the options themselves, in evidence and reports.
 type MaskOptions struct {
-	IgnoreTime string     `json:"ignoreTime"`
-	ValueMasks ValueMasks `json:"valueMasks"`
+	IgnoreTime   string     `json:"ignoreTime"`
+	DefaultMasks bool       `json:"defaultMasks"`
+	ValueMasks   ValueMasks `json:"valueMasks"`
 }
 
 type ValueMasks struct {

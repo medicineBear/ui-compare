@@ -26,7 +26,7 @@ func TestLocalMaskedSampling(t *testing.T) {
  <div style="position:absolute;top:240px">2026-10-10 08:20:30</div>
  <div style="position:absolute;top:650px;width:40px;height:40px;background:#114488"></div>`))
 	})
-	opts := capture.MaskOptions{IgnoreTime: "time", ValueMasks: capture.ValueMasks{Dates: true, Rules: []string{"sample-{数字}"}}}
+	opts := capture.MaskOptions{IgnoreTime: "time", DefaultMasks: true, ValueMasks: capture.ValueMasks{Dates: true, Rules: []string{"sample-{数字}"}}}
 	err := m.withLive(t.Context(), a, time.Minute, func(r *liveRun) error {
 		page := r.pages[0]
 		if err := page.activate(); err != nil {
@@ -39,6 +39,20 @@ func TestLocalMaskedSampling(t *testing.T) {
 				t.Fatal("missing required mask did not stop capture", err)
 			}
 			page.doc.required = nil
+			off := opts
+			off.DefaultMasks = false
+			img, offHits, err := page.stable(off, clip, nil)
+			if err != nil {
+				return err
+			}
+			for _, pos := range []image.Point{{10, 10}, {105, 75}} {
+				if img.NRGBAAt(pos.X, pos.Y) == (color.NRGBA{255, 0, 251, 255}) {
+					t.Fatal("default mask applied while disabled", pos)
+				}
+			}
+			if stats := off.Stats(offHits); stats == nil || len(stats.Hits) != 2 {
+				t.Fatalf("rules stopped matching with default masks off %+v", stats)
+			}
 			img, hits, err := page.stable(opts, clip, nil)
 			if err != nil {
 				return err

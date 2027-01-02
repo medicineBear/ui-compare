@@ -37,8 +37,8 @@ function script(name) {
   return vm.runInContext(fs.readFileSync(path.join(__dirname,'../internal/capture/scripts',name+'.js'),'utf8'),env);
 }
 const probe = script('masks'), ranges = script('time_ranges'), locate = script('locate');
-const run = (mode='off', rules=[], required=[], dates=false) => JSON.parse(JSON.stringify(
-  probe({ignoreTime:mode,valueMasks:{rules,dates},required},ranges,locate)
+const run = (mode='off', rules=[], required=[], dates=false, defaults=false) => JSON.parse(JSON.stringify(
+  probe({ignoreTime:mode,defaultMasks:defaults,valueMasks:{rules,dates},required},ranges,locate)
 ));
 function node(root, tag, bounds, selector, sensitive=false, classes=[]) {
   const item = {
@@ -76,8 +76,15 @@ assert.equal(locate('.host >> css=.anchor'), null);
 
 const bare = run();
 assert.equal(bare.ok,true);
-assert.deepEqual(bare.rects,[[0,2,46,14],[20,22,60,34],[0,34,70,42]]);
+assert.deepEqual(bare.rects,[]);
 assert.deepEqual(bare.hits,[]);
+const defaults = run('off',[],[],false,true);
+assert.equal(defaults.ok,true);
+assert.deepEqual(defaults.rects,[[0,2,46,14],[20,22,60,34],[0,34,70,42]]);
+assert.deepEqual(defaults.hits,[]);
+const ruleOnly = run('off',['tag:input']);
+assert.deepEqual(ruleOnly.rects,[[0,2,46,14]]);
+assert.deepEqual(ruleOnly.hits,[1]);
 selectorLog.length=0;
 const rules=[
   'SO-{数字}','class:order-row','tag:button','tag:iframe','tag:input','class:shadow-row',
@@ -87,12 +94,21 @@ const masked = run('seconds',rules,['.anchor','.host >> css=.anchor-2'],true);
 assert.equal(masked.ok,true);
 assert.deepEqual(masked.rects,[
   [0,2,46,14],[10,10,30,20],[60,10,80,20],[100,10,120,20],
-  [20,22,60,34],[0,34,70,42],[100,70,130,80],
+  [100,70,130,80],
   [90,80,200,100],[150,50,190,62],
   [0,68,70,76],[30,52,40,60],[80,52,130,60],[60,52,75,60]
 ]);
 assert.deepEqual(masked.hits,[0,1,2,3,4,5,6,7,8,11]);
 assert.doesNotMatch(JSON.stringify(masked),/order-row|shadow-row|iframe|button|class:|tag:|synthetic|09:15|2026|SO-|anchor|missing|absent|数字/);
+const maskedDefaults = run('seconds',rules,['.anchor','.host >> css=.anchor-2'],true,true);
+assert.equal(maskedDefaults.ok,true);
+assert.deepEqual(maskedDefaults.rects,[
+  [0,2,46,14],[10,10,30,20],[60,10,80,20],[100,10,120,20],
+  [20,22,60,34],[0,34,70,42],[100,70,130,80],
+  [90,80,200,100],[150,50,190,62],
+  [0,68,70,76],[30,52,40,60],[80,52,130,60],[60,52,75,60]
+]);
+assert.deepEqual(maskedDefaults.hits,masked.hits);
 const upper = run('off',['tag:BUTTON']);
 assert.deepEqual(upper.hits,[1]);
 assert.ok(upper.rects.some(r=>r[0]===60&&r[1]===10)&&upper.rects.some(r=>r[0]===100&&r[1]===70));
@@ -106,12 +122,15 @@ for (const selector of ['.absent','.anchor-2','[']) {
 }
 field.type='password';
 assert.deepEqual(run(),{ok:false,reason:'password'});
+assert.deepEqual(run('off',[],[],false,true),{ok:false,reason:'password'});
 field.type='text';
 field.autocomplete='section-login one-time-code';
 assert.deepEqual(run(),{ok:false,reason:'password'});
+assert.deepEqual(run('off',[],[],false,true),{ok:false,reason:'password'});
 field.autocomplete='';
 anchor.getClientRects=()=>[rect(NaN,1,5,6)];
 assert.deepEqual(run('off',[],['.anchor']),{ok:false,reason:'unavailable'});
 wrapper.contents=Array(20001).fill(rect(1,1,5,5));
-assert.deepEqual(run(),{ok:false,reason:'limit'});
+assert.equal(run().ok,true);
+assert.deepEqual(run('off',[],[],false,true),{ok:false,reason:'limit'});
 console.log('Read-only mask geometry, shadow roots, login and fail-closed checks passed');
