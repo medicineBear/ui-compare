@@ -26,7 +26,7 @@
 | 两层 iframe 表格 | 2440 × 1900 画布完整覆盖，冻结列 40 px、表头 100 px，拼接冲突为 0。变化 800 像素，差异框为 `[140, 610, 40, 20]`。关闭 Edge 后重放一致 | [TestLocalCaptureAndReplay](../internal/edge/collect_test.go) |
 | 订单主页面与登录后弹窗 | 主页面每侧 10 个滚动区域，正确配对 7 对，每侧 3 项待确认。弹窗旧版 3 层、新版 4 层框架，正确配对 2 对，无待确认项。此项验证发现与配对 | [TestLocalDemo](../internal/edge/demo_test.go) |
 | 遮挡、取消与手动选区 | 强制遮挡锚点缺失时未写出截图。取消后恢复滚动和样式。合成页面模拟点选、Esc、单侧重选，验证过期预览拒绝和确认历史 | [采集保护测试](../internal/edge/collect_test.go) · [手动选区测试](../internal/edge/selection_test.go) |
-| 桌面接口 | 通过桌面请求处理器完成进度查询、点选取消、整页采集及报告路径核对。系统选框和打开报告使用模拟回调 | [TestLocalDesktopCapture](../capture_test.go) |
+| 桌面接口 | 通过桌面请求处理器完成进度查询、点选取消、整页采集、场景文件导入应用与清理及报告路径核对。系统选框和打开报告使用模拟回调 | [TestLocalDesktopCapture](../capture_test.go) · [TestLocalDesktopSceneImport](../scene_import_test.go) |
 | 构建产物 | macOS arm64 应用构建及本地临时签名校验通过，链接器提示部分对象的 macOS 版本高于最低目标版本。Windows x64 GUI 单文件交叉编译成功，13,357,056 字节 | [构建说明](../README.md#windows-x64-单文件构建) · [Windows 脚本](../build-windows.cmd) |
 | 命令行发现与采集 | `discover --config` / `capture` / `--auto` / `--cdp-port` 交互登录、逐轮授权、取消和退出码（0/1/2/130）实跑通过。只发现不写截图，成功只写发现文件、配置和进度 | [TestLocalCLIDiscover](../cli_live_test.go) · [TestLocalCLICapture](../cli_capture_test.go) · [现场命令](config.md) |
 | 跨进程高分屏框架 | 有界面独立配置下，跨站 iframe 发现后按导出配置或 `--auto` 回采均返回 0，区域和视口分别检出 900 个变化像素。子框架 CSS 像素边界取整不回退尺寸保护 | [TestLocalCLICrossFrame](../cli_cross_test.go) |

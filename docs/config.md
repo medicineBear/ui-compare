@@ -81,7 +81,7 @@ go test -count=1 -race -run '^Test(Config|SameTarget)' ./internal/capture
 go vet ./internal/capture
 ```
 
-测试读取三份内置样例及合成的原版发现配置，覆盖两侧覆盖规则、登录后路由与重复查询参数、一对一绑定、导出再读取、缺少遮挡时停止、错误信息脱敏、脱敏摘要和禁止覆盖文件。桌面导入另运行 `go test -count=1 -run '^TestDesktopSceneImport' .`，核对导入端点、校验错误、应用配置、取消和越权拒绝；设置 `UI_COMPARE_EDGE=1` 后运行 `TestLocalDesktopSceneImport` 与 `TestLocalConfiguredCancelRestores` 验证合成页面导入采集、待确认单侧、取消恢复和未授权来源拒绝。此组检查不启动浏览器时仍覆盖桌面请求处理器。真实 Edge 框架及弹窗验收见[现场采集说明](collection.md)，打包及 Windows 目标机仍需单独验证。
+测试读取三份内置样例及合成的原版发现配置，覆盖两侧覆盖规则、登录后路由与重复查询参数、一对一绑定、导出再读取、缺少遮挡时停止、错误信息脱敏、脱敏摘要和禁止覆盖文件。桌面导入另运行 `go test -count=1 -run '^TestDesktopSceneImport' .`，核对导入端点、校验错误、应用配置、取消和清理；设置 `UI_COMPARE_EDGE=1` 后运行 `TestLocalDesktopSceneImport` 与 `TestLocalConfiguredCancelRestores` 验证合成页面导入采集、待确认单侧、取消恢复和未授权来源拒绝。此组检查不启动浏览器时仍覆盖桌面请求处理器。真实 Edge 框架及弹窗验收见[现场采集说明](collection.md)，打包及 Windows 目标机仍需单独验证。
 
 安装并允许本机调试 Edge 后，另跑[文件到采集的回归](../internal/edge/config_test.go)。测试创建临时浏览器配置和本机合成页面。
 

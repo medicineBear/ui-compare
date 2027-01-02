@@ -53,7 +53,7 @@ UI Compare 用于在本机对比新旧界面。可以从专用 Edge 采集两侧
 
 **关键代码**　[main.go](../main.go) · [main.tsx](../frontend/src/main.tsx) · [preview.tsx](../frontend/src/preview.tsx) · [scene.tsx](../frontend/src/scene.tsx) · [capture.tsx](../frontend/src/capture.tsx) · [scenarios.go](../scenarios.go) · [capture.go](../capture.go) · [config.go](../internal/capture/config.go) · [config_summary.go](../internal/capture/config_summary.go) · [config_export.go](../internal/capture/config_export.go) · [plan.go](../internal/edge/plan.go) · [collect.go](../internal/edge/collect.go)
 
-**最小验证**　切换「订单表格」与「自动发现」，核对前者旧版一层、新版两层框架，后者不残留选择器。切到 JSON 检查场景名。在「自定义场景」导入合法与非法 JSON，核对校验错误、脱敏摘要及取消导入；导入后切换内置场景或取消采集不应残留。运行 `go test -count=1 -run '^TestDesktopSceneImport|^TestLocalDesktopSceneImport$' .` 核对导入端点、解析、应用、待确认单侧、取消与越权拒绝。
+**最小验证**　切换「订单表格」与「自动发现」，核对前者旧版一层、新版两层框架，后者不残留选择器。切到 JSON 检查场景名。在「自定义场景」导入合法与非法 JSON，核对校验错误、脱敏摘要及取消导入；导入后切换内置场景或取消采集不应残留。运行 `go test -count=1 -run '^TestDesktopSceneImport' .` 核对导入端点、解析、应用和清理；设置 `UI_COMPARE_EDGE=1` 后运行 `TestLocalDesktopSceneImport` 与 `TestLocalConfiguredCancelRestores` 核对导入后采集、待确认单侧、取消恢复与越权拒绝。
 
 按[配置验收](config.md#验收)运行 `TestLocalConfigDiscoveredScope`。检查空区域仅采视口，强制重新发现时恢复滚动区域，自动识别出的弹窗关闭后复用导出文件应停止。
 
