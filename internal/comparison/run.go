@@ -138,6 +138,9 @@ func runInDir(ctx context.Context, o Options, out *runOutput, notify func(Progre
 }
 
 func execute(ctx context.Context, o Options, r *Result, update func(string, int) error, produce Produce) error {
+	if o.Threshold < 0 || o.Threshold > 255 {
+		return errors.New("阈值应在 0 至 255 之间")
+	}
 	root, err := OutputRoot(ctx, r.Dir)
 	if err != nil {
 		return errLocation

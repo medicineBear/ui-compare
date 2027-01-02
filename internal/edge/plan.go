@@ -1,6 +1,7 @@
 package edge
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -174,7 +175,11 @@ func (c *collection) saveRecord(dir, name string, v any) error {
 	if err != nil {
 		return errSave
 	}
-	root, err := comparison.OutputRoot(c.task, dir)
+	task := context.Background()
+	if c.liveRun != nil && c.scan != nil && c.scan.task != nil {
+		task = c.scan.task
+	}
+	root, err := comparison.OutputRoot(task, dir)
 	if err != nil {
 		return err
 	}

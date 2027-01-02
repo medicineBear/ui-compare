@@ -15,9 +15,13 @@ import (
 	"ui-compare/internal/fixtures"
 )
 
-type demoInventory map[string]struct {
+type demoSide struct {
 	Frames  []struct{ Depth int }
 	Regions []json.RawMessage
+}
+
+type demoInventory struct {
+	Before, After demoSide
 }
 
 func checkInventory(t *testing.T, dir string, dialog bool, before, after [2]int) {
@@ -28,8 +32,11 @@ func checkInventory(t *testing.T, dir string, dialog bool, before, after [2]int)
 	if dialog {
 		n = 2
 	}
-	for side, want := range map[string][2]int{"before": before, "after": after} {
-		data := found[side]
+	for side, data := range map[string]demoSide{"before": found.Before, "after": found.After} {
+		want := before
+		if side == "after" {
+			want = after
+		}
 		depth := 0
 		for _, frame := range data.Frames {
 			depth = max(depth, frame.Depth)
