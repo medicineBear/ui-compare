@@ -1,10 +1,64 @@
 # UI Compare · Go 桌面版
 
-[迁移进度与待办](docs/MIGRATION_PROGRESS.md) 汇总已交付功能、原版差距、验收结果和对应提交。
+Go + Wails v3 桌面版可以在本机对比新旧界面：连接专用 Edge，绑定并探测新旧标签页，采集页面、弹窗或手动选区，生成脱敏快照和本机报告。也能对比两张已脱敏 PNG、重放原版 v1 快照、手动配对单侧证据和预览三个内置场景。场景预览不会访问配置中的网址。
 
-Go + Wails v3 桌面版可以连接专用 Edge，绑定并探测新旧标签页，采集页面、弹窗或手动选区，生成脱敏快照和本机报告。也能对比两张已脱敏 PNG、重放原版 v1 快照、手动配对单侧证据和预览三个内置场景。场景预览不会访问配置中的网址。
+Go 版独立构建，运行时无需 Python、Node.js 或其他工作树中的文件。现场采集可从桌面或命令行进入。功能落地状态见[功能清单](docs/FEATURES.md)，迁移进度见[迁移进度与待办](docs/MIGRATION_PROGRESS.md)。
 
-Go 版独立构建，运行时无需 Python、Node.js 或其他工作树中的文件。现场采集可从桌面或命令行进入。命令行支持离线任务、[本机 Edge 演示和桌面自检](docs/fixtures.md)，以及按场景配置的发现与采集，详见[配置和授权流程](docs/config.md)。
+## 功能特性
+
+- **Edge 连接与标签页绑定**　启动专用 Edge 或连接获准的本机实例，按页面身份绑定同名同址标签，逐层探测框架并核对来源，详见[连接与探测](#edge-连接与标签页绑定)。
+- **现场采集**　探测通过后选择范围、[遮挡规则](docs/masks.md)、差异阈值和保存目录，采集整页、弹窗或手动选区，可取消并恢复现场，详见[现场采集](#现场采集)与[采集范围核对](docs/collection.md)。
+- **离线对比**　比较两张已脱敏 PNG、重放原版 v1 快照或运行模拟任务，输出覆盖率、可比范围、差异框和报告，详见[离线对比](#离线对比)。
+- **手动配对**　自动配对有歧义时保留单侧证据，可逐一核对并另存重算，详见[配对与复核](docs/pairing.md)。
+- **命令行与自动化**　`demo`、`images`、`replay`、`discover`、`capture`、`browser-demo`、`complex-demo` 与 `desktop --self-test` 覆盖离线与现场任务，详见[命令行入口与退出码](#命令行入口与退出码)。
+
+## 技术栈
+
+后端使用 Go 1.26 与 Wails v3.2.0，前端使用 React 19.2、TypeScript 5.9、Vite 8 与 esbuild，依赖管理使用 pnpm 12 和 Node.js 24。浏览器自动化基于本机 Microsoft Edge 的 CDP 调试协议，Windows 目标机依赖 Edge WebView2 Runtime。完整版本、依赖依据和构建/测试命令见[技术栈](docs/tech-stack.md)。
+
+## 快速开始
+
+使用 Go 1.26、Node.js 24 和 pnpm 12。已验证的开发工具为 Go 1.26.12、Node.js 24 和 pnpm 12。Wails v3.2.0 由 Go 模块锁定。`wails3 dev` 需要本机安装 Wails v3.2.0 CLI；前端构建完成后的 `go run .` 不依赖该 CLI。使用内网时请让 Go 和 pnpm 指向可用的依赖仓库。不要在源码中保存凭据。
+
+从包含 `go.mod` 的根目录运行开发模式：
+
+```sh
+wails3 dev
+```
+
+该命令会安装前端依赖、启动 Vite（默认 `127.0.0.1:9245`）、编译并打开窗口。修改前端后由 Vite 热更新；修改 Go 文件后会重建并重启。
+
+前端资源在发行构建时嵌入。不使用 `wails3 dev` 时，首次运行或修改前端后需要先构建前端：
+
+```sh
+pnpm --dir frontend install --frozen-lockfile
+pnpm --dir frontend build
+go run .
+```
+
+左侧切换「自动发现」「嵌套框架」「订单表格」。选择订单表格后，旧版应有一层框架，新版应有两层。切换 JSON 可以查看对应的完整样例字段。选择自动发现后不应保留上一场景的选择器。
+
+## 命令行入口与退出码
+
+前端构建完成后可运行以下命令。无参数启动桌面窗口。将最后两行的示例路径替换为实际文件或任务目录。
+
+```sh
+go build -tags production -o bin/UICompare .
+bin/UICompare demo
+bin/UICompare demo --missing
+bin/UICompare browser-demo --headless --auto
+bin/UICompare complex-demo --headless --login --dialog
+bin/UICompare desktop --self-test
+bin/UICompare discover --demo
+bin/UICompare images old.png new.png --output output --threshold 12
+bin/UICompare replay output/UICompare-123456 --threshold 255
+```
+
+已获准的测试页面可用 `bin/UICompare discover --config scene.local.json` 只发现区域，或用 `bin/UICompare capture scene.local.json` 采集并比较。`capture` 可加 `--auto` 重新发现。两者默认使用 `.profiles/before` 和 `.profiles/after`，保留登录状态。`--cdp-port` 仅用于人工核对过的本机专用 Edge。请在可交互的终端完成登录和授权，勿分发配置及登录目录。
+
+输出父目录默认为 `output`。退出码 0 表示发现或比较完整，含检出变化的情况。2 表示部分完成或有单侧区域待复核，现场命令参数语法错误也返回 2。1 表示失败，130 表示中断取消。Windows GUI 发行包可能没有控制台输出，建议通过桌面窗口操作。
+
+浏览器演示仅使用临时 Edge 和本机合成页面。复杂订单主页面保留预期的 6 份单侧证据，验收通过仍返回 0。框架数量或最大深度异常时返回 1 并停止采集，华东仓变化落在第 7 行状态格外时返回 2。桌面自检会启动真实窗口，使用合成标签和临时报告，自动退出。详见[参数、产物及退出码](docs/fixtures.md#命令行实采和桌面自检)。
 
 ## Edge 连接与标签页绑定
 
@@ -51,50 +105,6 @@ Go 版独立构建，运行时无需 Python、Node.js 或其他工作树中的�
 
 新目录中 `progress.json` 记录阶段和进度，`manifest.json` 记录覆盖率、可比范围、判定及异常，`diff/` 保存两侧拼接图、差异图和局部对照。没有共同可比像素时不判为相同。报告中的「可比范围内未发现差异」只适用于实际比较的部分。
 
-## 本机开发
-
-使用 Go 1.26、Node.js 和 pnpm。已验证的开发工具为 Go 1.26.12、Node.js 24 和 pnpm 12。Wails v3.2.0 由 Go 模块锁定。`wails3 dev` 需要本机安装 Wails v3.2.0 CLI；前端构建完成后的 `go run .` 不依赖该 CLI。使用内网时请让 Go 和 pnpm 指向可用的依赖仓库。不要在源码中保存凭据。
-
-从包含 `go.mod` 的根目录运行开发模式：
-
-```sh
-wails3 dev
-```
-
-该命令会安装前端依赖、启动 Vite（默认 `127.0.0.1:9245`）、编译并打开窗口。修改前端后由 Vite 热更新；修改 Go 文件后会重建并重启。
-
-前端资源在发行构建时嵌入。不使用 `wails3 dev` 时，首次运行或修改前端后需要先构建前端：
-
-```sh
-pnpm --dir frontend install --frozen-lockfile
-pnpm --dir frontend build
-go run .
-```
-
-左侧切换「自动发现」「嵌套框架」「订单表格」。选择订单表格后，旧版应有一层框架，新版应有两层。切换 JSON 可以查看对应的完整样例字段。选择自动发现后不应保留上一场景的选择器。
-
-### 同一程序的命令行入口
-
-前端构建完成后可运行以下命令。无参数启动桌面窗口。将最后两行的示例路径替换为实际文件或任务目录。
-
-```sh
-go build -tags production -o bin/UICompare .
-bin/UICompare demo
-bin/UICompare demo --missing
-bin/UICompare browser-demo --headless --auto
-bin/UICompare complex-demo --headless --login --dialog
-bin/UICompare desktop --self-test
-bin/UICompare discover --demo
-bin/UICompare images old.png new.png --output output --threshold 12
-bin/UICompare replay output/UICompare-123456 --threshold 255
-```
-
-已获准的测试页面可用 `bin/UICompare discover --config scene.local.json` 只发现区域，或用 `bin/UICompare capture scene.local.json` 采集并比较。`capture` 可加 `--auto` 重新发现。两者默认使用 `.profiles/before` 和 `.profiles/after`，保留登录状态。`--cdp-port` 仅用于人工核对过的本机专用 Edge。请在可交互的终端完成登录和授权，勿分发配置及登录目录。
-
-输出父目录默认为 `output`。退出码 0 表示发现或比较完整，含检出变化的情况。2 表示部分完成或有单侧区域待复核，现场命令参数语法错误也返回 2。1 表示失败，130 表示中断取消。Windows GUI 发行包可能没有控制台输出，建议通过桌面窗口操作。
-
-浏览器演示仅使用临时 Edge 和本机合成页面。复杂订单主页面保留预期的 6 份单侧证据，验收通过仍返回 0。框架数量或最大深度异常时返回 1 并停止采集，华东仓变化落在第 7 行状态格外时返回 2。桌面自检会启动真实窗口，使用合成标签和临时报告，自动退出。详见[参数、产物及退出码](docs/fixtures.md#命令行实采和桌面自检)。
-
 ## Windows x64 单文件构建
 
 构建机安装上述工具并确保可读取 Go 和 pnpm 依赖。运行下面的脚本会安装锁定的前端依赖，检查场景渲染、TypeScript、页面脚本和 Go 测试，最后编译 GUI 版 EXE。
@@ -115,7 +125,7 @@ pnpm --dir frontend build
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -mod=readonly -tags production -trimpath -ldflags="-s -w -H windowsgui" -o bin/UICompare.exe .
 ```
 
-## 测试与样例
+## 测试
 
 ```sh
 pnpm --dir frontend build
@@ -127,8 +137,17 @@ go vet ./...
 git diff --check
 ```
 
-- [场景与验收基线](examples/README.md) 包含可离线打开的订单弹窗页面，以及迁移截图引擎时应复现的数值。
-- [Go 工程设计](docs/superpowers/specs/2026-12-31-go-project-design.md) 说明首阶段范围。
-- [pnpm、Vite 与 wails3 dev 设计](docs/superpowers/specs/2026-12-31-pnpm-wails-dev-design.md) 说明本次开发流程调整。
-- [V0.2 设计](docs/UI_Compare_Design_V0.2.md) 记录原版采集、比较与报告设计。
-- [维护指南](AGENTS.md) 列出文件职责和后续迁移约束。
+安装 Edge 且允许本机调试时，可另设 `UI_COMPARE_EDGE=1` 运行真实浏览器集成测试，详见[样例说明](examples/README.md)与[合成演示](docs/fixtures.md)。
+
+## 文档索引
+
+- [功能清单与代码索引](docs/FEATURES.md)　105 项功能按模块核对状态、代码入口与验证提示。
+- [迁移进度与待办](docs/MIGRATION_PROGRESS.md)　已交付功能、原版差距、验收结果与提交索引。
+- [旧版差异基线](docs/MIGRATION_GAPS.md)
+- [技术栈](docs/tech-stack.md)　版本与工具链依据。
+- [场景与验收基线](examples/README.md)　可离线打开的订单弹窗页面，以及迁移截图引擎时应复现的数值。
+- [Go 工程设计](docs/superpowers/specs/2026-12-31-go-project-design.md)　首阶段范围。
+- [pnpm、Vite 与 wails3 dev 设计](docs/superpowers/specs/2026-12-31-pnpm-wails-dev-design.md)　开发流程调整。
+- [V0.2 设计](docs/UI_Compare_Design_V0.2.md)　原版采集、比较与报告设计。
+- 功能细节　[现场采集](docs/live-ui.md) · [采集范围核对](docs/collection.md) · [配置和授权流程](docs/config.md) · [遮挡规则](docs/masks.md) · [滚动分块](docs/tiles.md) · [配对与复核](docs/pairing.md) · [合成演示与自检](docs/fixtures.md)。
+- [维护指南](AGENTS.md)　文件职责和后续迁移约束。
