@@ -24,7 +24,13 @@ func TestNamedRunIsolation(t *testing.T) {
 	o.Folder.Name = "订单 01"
 	results := make(chan error, 2)
 	for range 2 {
-		go func() { _, err := newRun(o); results <- err }()
+		go func() {
+			out, err := newRun(o)
+			if err == nil {
+				out.root.Close()
+			}
+			results <- err
+		}()
 	}
 	first, second := <-results, <-results
 	if (first == nil) == (second == nil) {

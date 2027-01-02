@@ -81,7 +81,7 @@ func (c *collection) initial(i int, dir string, snap *comparison.CaptureSnapshot
 	if err = c.guard(); err != nil {
 		return nil, err
 	}
-	if err = comparison.SaveTile(dir, tile.File, img); err != nil {
+	if err = comparison.SaveTileContext(c.task, dir, tile.File, img); err != nil {
 		return nil, err
 	}
 	snap.Regions[key] = entry
@@ -237,7 +237,7 @@ func (c *collection) scanRegion(i, index int, t planned, dir string, budget *int
 		},
 		OnAttempt: func(best *comparison.CaptureRegion) error {
 			diagnostics++
-			return saveRecord(dir, fmt.Sprintf("region-%03d-round-%d.json", index+1, diagnostics), map[string]any{
+			return c.saveRecord(dir, fmt.Sprintf("region-%03d-round-%d.json", index+1, diagnostics), map[string]any{
 				"attempts": best.Attempts, "selectedAttempt": best.Selected,
 			})
 		},
@@ -310,7 +310,7 @@ func (c *collection) collect(dir string, update updateFunc) error {
 	}
 	for i, s := range snaps {
 		s.ValueMasks = c.config.MaskOptions.Stats(hits[i])
-		if err := comparison.SaveSnapshot(dir, s); err != nil {
+		if err := comparison.SaveSnapshotContext(c.task, dir, s); err != nil {
 			return err
 		}
 	}
@@ -368,7 +368,7 @@ func (m *Manager) prepare(ctx context.Context, opts CaptureOptions, dir string, 
 				if err := c.saveDiscovery(dir); err != nil {
 					return err
 				}
-				if err := c.config.ExportAuto(dir); err != nil {
+				if err := c.config.ExportAutoContext(c.task, dir); err != nil {
 					return err
 				}
 			} else if err := c.configured(); err != nil {

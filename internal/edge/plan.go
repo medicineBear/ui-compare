@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"path/filepath"
 	"slices"
 
 	"ui-compare/internal/capture"
@@ -169,13 +168,18 @@ func (c *collection) configured() error {
 
 // Metadata is generated only in a new private task directory. Avoid exposing
 // paths, CDP identifiers, business text, URLs, selectors or mask expressions.
-func saveRecord(dir, name string, v any) error {
+func (c *collection) saveRecord(dir, name string, v any) error {
 	errSave := errors.New("无法保存采集记录，请检查输出目录")
 	data, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return errSave
 	}
-	file, err := os.OpenFile(filepath.Join(dir, name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	root, err := comparison.OutputRoot(c.task, dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	file, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return errSave
 	}
@@ -201,7 +205,7 @@ func (c *collection) saveDiscovery(dir string) error {
 		}
 		result[sides[i]] = map[string]any{"frames": in.frameRows, "regions": items}
 	}
-	return saveRecord(dir, "discovery.json", result)
+	return c.saveRecord(dir, "discovery.json", result)
 }
 
 func (r *liveRun) config(opts CaptureOptions) (capture.Config, error) {

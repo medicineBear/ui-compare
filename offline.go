@@ -31,6 +31,7 @@ type outputState struct {
 }
 
 type summary struct {
+	identity         *comparison.ReportIdentity
 	Status           string `json:"status"`
 	ComparisonStatus string `json:"comparisonStatus"`
 	Verdict          string `json:"verdict"`
@@ -53,6 +54,7 @@ type offline struct {
 	pick     func(string) (string, error)
 	open     func(string) error
 	folders  *reportFolders
+	location *comparison.OutputLocation
 	autoOpen bool
 }
 
@@ -205,7 +207,7 @@ func (o *offline) start(opts comparison.Options) {
 }
 
 func summarize(r *comparison.Result) *summary {
-	result := &summary{Status: r.Status, ComparisonStatus: r.ComparisonStatus, Verdict: r.Verdict,
+	result := &summary{identity: r.ReportIdentity, Status: r.Status, ComparisonStatus: r.ComparisonStatus, Verdict: r.Verdict,
 		Report: filepath.Join(r.Dir, "report.html"), Regions: len(r.Regions)}
 	for _, row := range r.Regions {
 		result.Comparable += row.Comparable

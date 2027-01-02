@@ -96,7 +96,7 @@ func (c *collection) checkDemoLogin(dir string, steps map[string][]string) error
 	passed := slices.Equal(steps["before"], []string{"login", "home", "orders"}) &&
 		slices.Equal(steps["after"], []string{"login", "orders"}) &&
 		c.pages[0].baseline == "订单处理中心" && c.pages[1].baseline == "订单处理中心"
-	if err := saveRecord(dir, "login.json", map[string]any{"passed": passed, "steps": steps}); err != nil {
+	if err := c.saveRecord(dir, "login.json", map[string]any{"passed": passed, "steps": steps}); err != nil {
 		return err
 	}
 	if !passed {

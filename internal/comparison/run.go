@@ -41,11 +41,16 @@ func runTask(ctx context.Context, o Options, notify func(Progress), produce Prod
 	if o.Mode != "images" && o.Mode != "demo" && o.Mode != "replay" && produce == nil {
 		return nil, errors.New("请选择离线对比方式")
 	}
-	dir, err := newRun(o)
+	out, err := newRun(o)
 	if err != nil {
 		return nil, err
 	}
-	r := &Result{Dir: dir, Run: filepath.Base(dir), Scenario: o.Mode, Status: "running", Verdict: "unknown",
+	if out.root != nil {
+		defer out.root.Close()
+		ctx = context.WithValue(ctx, outputKey{}, out)
+	}
+	dir := out.dir
+	r := &Result{Dir: dir, ReportIdentity: out.report, Run: filepath.Base(dir), Scenario: o.Mode, Status: "running", Verdict: "unknown",
 		Threshold: o.Threshold, Engine: "Go", Errors: []string{}, Regions: []*Row{},
 		ScrollCoverage: map[string]ProgressCount{}, ManualPairs: map[string]string{},
 		SingleCounts: map[string]int{"added": 0, "removed": 0, "ambiguous": 0},
@@ -60,9 +65,12 @@ func runTask(ctx context.Context, o Options, notify func(Progress), produce Prod
 		if notify != nil {
 			notify(progress)
 		}
-		return saveJSON(progressPath, progress)
+		return writeJSON(ctx, progressPath, progress)
 	}
 	err = execute(ctx, o, r, update, produce)
+	if out.report != nil && out.report.checkDir() != nil {
+		return nil, errLocation
+	}
 	r.Elapsed = time.Since(start).Seconds()
 	if err == nil {
 		err = ctx.Err()
@@ -79,22 +87,45 @@ func runTask(ctx context.Context, o Options, notify func(Progress), produce Prod
 		progress.Percent = 100
 	}
 	progress.Stage = r.Status
-	if render(r) != nil {
-		err = errWrite
+	if renderErr := render(ctx, r); renderErr != nil {
+		err = renderErr
 		r.Status, r.ComparisonStatus, r.Verdict = "failed", "failed", "unknown"
 		r.Errors = append(r.Errors, errWrite.Error())
 		progress.Stage = r.Status
 	}
-	if saveJSON(filepath.Join(dir, "manifest.json"), r) != nil || saveJSON(progressPath, progress) != nil {
-		return r, errWrite
+	if e := writeJSON(ctx, filepath.Join(dir, "manifest.json"), r); e != nil {
+		return r, e
+	}
+	if e := writeJSON(ctx, progressPath, progress); e != nil {
+		return r, e
 	}
 	return r, err
 }
 
 func execute(ctx context.Context, o Options, r *Result, update func(string, int) error, produce Produce) error {
+	root, err := OutputRoot(ctx, r.Dir)
+	if err != nil {
+		return errLocation
+	}
+	defer root.Close()
+	out, _ := ctx.Value(outputKey{}).(*runOutput)
+	if out != nil {
+		out.children = make(map[string]os.FileInfo, 3)
+	}
 	for _, name := range []string{"before", "after", "diff"} {
-		if os.Mkdir(filepath.Join(r.Dir, name), 0700) != nil {
+		if root.Mkdir(name, 0700) != nil {
 			return errWrite
+		}
+		if out != nil {
+			child, err := root.OpenRoot(name)
+			if err != nil {
+				return errLocation
+			}
+			out.children[name], err = rootInfo(child)
+			child.Close()
+			if err != nil {
+				return errLocation
+			}
 		}
 	}
 	if err := update("准备对比任务", 5); err != nil {
@@ -109,7 +140,7 @@ func execute(ctx context.Context, o Options, r *Result, update func(string, int)
 			return err
 		}
 		if o.Pairs != nil {
-			if err := saveJSON(filepath.Join(r.Dir, "pairings.json"), map[string]any{"pairs": o.Pairs}); err != nil {
+			if err := writeJSON(ctx, filepath.Join(r.Dir, "pairings.json"), map[string]any{"pairs": o.Pairs}); err != nil {
 				return err
 			}
 		}

@@ -115,7 +115,7 @@ func comparePixels(ctx context.Context, row *Row, a, b *canvas, threshold int, p
 		outline(diff, image.Rect(v[0], v[1], v[0]+v[2], v[1]+v[3]))
 	}
 	row.Image = prefix + "-diff.png"
-	if err := savePNG(filepath.Join(dir, row.Image), diff); err != nil {
+	if err := writePNG(ctx, filepath.Join(dir, row.Image), diff); err != nil {
 		return err
 	}
 	for i, v := range boxes[:min(3, len(boxes))] {
@@ -126,7 +126,7 @@ func comparePixels(ctx context.Context, row *Row, a, b *canvas, threshold int, p
 		detail := Detail{Box: v}
 		for j, im := range []*image.RGBA{a.image, b.image, diff} {
 			file := fmt.Sprintf("%s-detail-%d-%s.png", prefix, i, []string{"before", "after", "diff"}[j])
-			if err := savePNG(filepath.Join(dir, file), im.SubImage(crop)); err != nil {
+			if err := writePNG(ctx, filepath.Join(dir, file), im.SubImage(crop)); err != nil {
 				return err
 			}
 			detail.Files = append(detail.Files, file)

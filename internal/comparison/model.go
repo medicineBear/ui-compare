@@ -106,6 +106,7 @@ type Single struct {
 }
 
 type Result struct {
+	ReportIdentity   *ReportIdentity           `json:"-"`
 	Dir              string                    `json:"-"`
 	Run              string                    `json:"run"`
 	Scenario         string                    `json:"scenario"`

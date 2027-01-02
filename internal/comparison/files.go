@@ -28,6 +28,7 @@ var errPNG = errors.New("PNG 缺失、损坏或超出单区 1200 万像素限制
 type RunFolder struct {
 	Name         string
 	CreateParent bool
+	Location     *OutputLocation
 }
 
 // Apply Windows device and component rules on every desktop platform.
@@ -52,37 +53,53 @@ func (f RunFolder) Validate() error {
 	return nil
 }
 
-func (f RunFolder) create(base string) (string, error) {
+func (f RunFolder) create(base string) (*runOutput, error) {
 	if err := f.Validate(); err != nil {
-		return "", err
+		return nil, err
 	}
-	if f.CreateParent && os.MkdirAll(base, 0700) != nil {
-		return "", errWrite
-	}
-	if info, err := os.Lstat(base); err != nil || !info.IsDir() {
-		return "", errors.New("保存位置已不可用，请重新选择目录")
-	}
-	dir := filepath.Join(base, f.Name)
-	if err := os.Mkdir(dir, 0700); err != nil {
-		if errors.Is(err, os.ErrExist) {
-			return "", errors.New("同名文件或目录已存在，请更换目录名。已有报告未被覆盖")
+	if f.Location == nil {
+		var err error
+		f.Location, err = SelectOutput(base, f.CreateParent)
+		if err != nil {
+			return nil, err
 		}
-		return "", errWrite
 	}
-	return dir, nil
+	parent, err := f.Location.open(base, true)
+	if err != nil {
+		return nil, err
+	}
+	defer parent.Close()
+	dir := filepath.Join(base, f.Name)
+	if err := parent.Mkdir(f.Name, 0700); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return nil, errors.New("同名文件或目录已存在，请更换目录名。已有报告未被覆盖")
+		}
+		return nil, errWrite
+	}
+	root, err := parent.OpenRoot(f.Name)
+	if err != nil {
+		return nil, errLocation
+	}
+	info, err := rootInfo(root)
+	report := &ReportIdentity{location: f.Location, dir: dir, task: info}
+	if err != nil || report.checkDir() != nil {
+		root.Close()
+		return nil, errLocation
+	}
+	return &runOutput{dir: dir, root: root, report: report}, nil
 }
 
 // Resolve existing ancestors before creating anything, even when output is
 // reached via a directory alias or does not yet exist.
-func newRun(o Options) (string, error) {
+func newRun(o Options) (*runOutput, error) {
 	base, err := filepath.Abs(o.Output)
 	if err != nil || o.Output == "" {
-		return "", errWrite
+		return nil, errWrite
 	}
 	if o.Mode == "replay" {
 		src, err := os.Lstat(filepath.Clean(o.Source))
 		if err != nil || !src.IsDir() || o.Source == "" {
-			return "", errors.New("请选择原任务目录，不接受目录链接")
+			return nil, errors.New("请选择原任务目录，不接受目录链接")
 		}
 		parent := base
 		for {
@@ -92,17 +109,17 @@ func newRun(o Options) (string, error) {
 				break
 			}
 			if !errors.Is(err, os.ErrNotExist) || filepath.Dir(parent) == parent {
-				return "", errWrite
+				return nil, errWrite
 			}
 			parent = filepath.Dir(parent)
 		}
 		for {
 			dir, err := os.Stat(parent)
 			if err != nil {
-				return "", errWrite
+				return nil, errWrite
 			}
 			if os.SameFile(src, dir) {
-				return "", errors.New("请在原任务目录之外保存重放结果")
+				return nil, errors.New("请在原任务目录之外保存重放结果")
 			}
 			if filepath.Dir(parent) == parent {
 				break
@@ -114,40 +131,71 @@ func newRun(o Options) (string, error) {
 		return o.Folder.create(base)
 	}
 	if os.MkdirAll(base, 0700) != nil {
-		return "", errWrite
+		return nil, errWrite
 	}
 	dir, err := os.MkdirTemp(base, "UICompare-")
 	if err != nil {
-		return "", errWrite
+		return nil, errWrite
 	}
-	return dir, nil
+	return &runOutput{dir: dir}, nil
 }
 
-func writeFile(path string, data []byte) error {
-	tmp := path + ".tmp"
-	if os.WriteFile(tmp, data, 0600) != nil || os.Rename(tmp, path) != nil {
-		_ = os.Remove(tmp)
-		return errWrite
+func writeFile(ctx context.Context, path string, data []byte) error {
+	_, err := commitFile(ctx, path, data)
+	return err
+}
+
+func commitFile(ctx context.Context, path string, data []byte) (os.FileInfo, error) {
+	root, err := OutputRoot(ctx, filepath.Dir(path))
+	if err != nil {
+		return nil, errLocation
 	}
-	return nil
+	defer root.Close()
+	name := filepath.Base(path)
+	tmp := name + ".tmp"
+	f, err := root.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0600)
+	if err != nil {
+		return nil, errWrite
+	}
+	_, err = f.Write(data)
+	info, statErr := f.Stat()
+	if f.Close() != nil || err != nil || statErr != nil || root.Rename(tmp, name) != nil {
+		_ = root.Remove(tmp)
+		return nil, errWrite
+	}
+	return info, nil
 }
 
 func saveJSON(path string, v any) error {
+	return writeJSON(context.Background(), path, v)
+}
+
+func writeJSON(ctx context.Context, path string, v any) error {
 	data, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return errWrite
 	}
-	return writeFile(path, data)
+	return writeFile(ctx, path, data)
 }
 
 func savePNG(path string, im image.Image) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	return writePNG(context.Background(), path, im)
+}
+
+func writePNG(ctx context.Context, path string, im image.Image) error {
+	root, err := OutputRoot(ctx, filepath.Dir(path))
+	if err != nil {
+		return errLocation
+	}
+	defer root.Close()
+	name := filepath.Base(path)
+	f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return errWrite
 	}
 	err = png.Encode(f, im)
 	if f.Close() != nil || err != nil {
-		_ = os.Remove(path)
+		_ = root.Remove(name)
 		return errWrite
 	}
 	return nil
@@ -233,7 +281,7 @@ func openTile(folder *os.Root, name string) (*os.File, error) {
 	return file, nil
 }
 
-func copyTile(folder *os.Root, dir string, t tile, e *region) error {
+func copyTile(ctx context.Context, folder *os.Root, dir string, t tile, e *region) error {
 	file, err := openTile(folder, t.File)
 	if err != nil {
 		return err
@@ -246,7 +294,7 @@ func copyTile(folder *os.Root, dir string, t tile, e *region) error {
 	if t.X < 0 || t.Y < 0 || t.X > e.Size[0]-cfg.Width || t.Y > e.Size[1]-cfg.Height {
 		return errors.New("分块坐标超出画布")
 	}
-	return writeFile(filepath.Join(dir, t.File), data)
+	return writeFile(ctx, filepath.Join(dir, t.File), data)
 }
 
 // Copy only v1 records and the tiles they reference. Never copy arbitrary
@@ -264,7 +312,7 @@ func replay(ctx context.Context, source, dir string) error {
 			return err
 		}
 		if b != nil {
-			if err := writeFile(filepath.Join(dir, name), b); err != nil {
+			if err := writeFile(ctx, filepath.Join(dir, name), b); err != nil {
 				return err
 			}
 		}
@@ -293,12 +341,12 @@ func replay(ctx context.Context, source, dir string) error {
 				if err := ctx.Err(); err != nil {
 					return err
 				}
-				if err := copyTile(folder, out, t, e); err != nil {
+				if err := copyTile(ctx, folder, out, t, e); err != nil {
 					return err
 				}
 			}
 		}
-		if err := writeFile(filepath.Join(out, "snapshot.json"), b); err != nil {
+		if err := writeFile(ctx, filepath.Join(out, "snapshot.json"), b); err != nil {
 			return err
 		}
 	}
@@ -348,7 +396,7 @@ func generate(ctx context.Context, o Options, dir string) error {
 				return err
 			}
 			e.Size = []int{im.Rect.Dx(), im.Rect.Dy()}
-			if err := savePNG(filepath.Join(folder, "image.png"), im); err != nil {
+			if err := writePNG(ctx, filepath.Join(folder, "image.png"), im); err != nil {
 				return err
 			}
 			e.Tiles = append(e.Tiles, tile{File: "image.png"})
@@ -359,7 +407,7 @@ func generate(ctx context.Context, o Options, dir string) error {
 				return err
 			}
 		}
-		if err := saveJSON(filepath.Join(folder, "snapshot.json"), snap); err != nil {
+		if err := writeJSON(ctx, filepath.Join(folder, "snapshot.json"), snap); err != nil {
 			return err
 		}
 	}
@@ -402,7 +450,7 @@ func demoTiles(ctx context.Context, dir string, e *region, after, missing bool) 
 				continue
 			}
 			t := tile{File: fmt.Sprintf("%02d.png", len(e.Tiles)), X: x, Y: y}
-			if err := savePNG(filepath.Join(dir, t.File), im.SubImage(image.Rect(x, y, x+800, y+500))); err != nil {
+			if err := writePNG(ctx, filepath.Join(dir, t.File), im.SubImage(image.Rect(x, y, x+800, y+500))); err != nil {
 				return err
 			}
 			e.Tiles = append(e.Tiles, t)

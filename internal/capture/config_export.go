@@ -1,12 +1,15 @@
 package capture
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
 	"regexp"
 	"slices"
 	"strings"
+
+	"ui-compare/internal/comparison"
 )
 
 const autoSceneFile = "scene.auto.local.json"
@@ -147,6 +150,10 @@ func (c Config) autoScene() (*autoScene, error) {
 // ExportAuto writes only to a new file inside an existing private task folder.
 // Never overwrite evidence, including a pre-existing symbolic link.
 func (c *Config) ExportAuto(dir string) error {
+	return c.ExportAutoContext(context.Background(), dir)
+}
+
+func (c *Config) ExportAutoContext(ctx context.Context, dir string) error {
 	if c == nil {
 		return errConfigJSON
 	}
@@ -158,7 +165,7 @@ func (c *Config) ExportAuto(dir string) error {
 	if err != nil || len(data) > maxConfigBytes {
 		return errConfigFile
 	}
-	root, err := os.OpenRoot(dir)
+	root, err := comparison.OutputRoot(ctx, dir)
 	if err != nil {
 		return errConfigExport
 	}

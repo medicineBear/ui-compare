@@ -149,6 +149,10 @@ func (c *liveTasks) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		opts := c.opts
+		if err := opts.Folder.Check(opts.Output); err != nil {
+			http.Error(w, err.Error()+"。请放弃预览并重新确认保存位置", http.StatusConflict)
+			return
+		}
 		opts.Preview = c.preview
 		c.work(opts, "")
 	case "discard":

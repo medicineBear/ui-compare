@@ -31,6 +31,7 @@ type reportFolders struct {
 	mu                sync.Mutex
 	root, defaultPath string
 	path, warning     string
+	location          *comparison.OutputLocation
 }
 
 func validParent(path string) bool {
@@ -113,6 +114,10 @@ func newReportFolders(root string) *reportFolders {
 	default:
 		s.path = path
 	}
+	s.location, err = comparison.SelectOutput(s.path, s.path == s.defaultPath)
+	if err != nil {
+		s.warning = errFolder.Error()
+	}
 	return s
 }
 
@@ -138,6 +143,7 @@ func (o *offline) refreshOutput() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	o.state.Paths["output"], o.state.OutputWarning = s.path, s.warning
+	o.location = s.location
 }
 
 // Called only while idle, with the task lock held. A cancelled native dialog
@@ -179,17 +185,24 @@ func (o *offline) setOutput(path string) error {
 	if !validParent(path) || path == s.defaultPath && !usableRoot(s.root) {
 		return errFolder
 	}
-	if path != s.defaultPath {
-		if info, err := os.Lstat(path); err != nil || !info.IsDir() {
-			return errFolder
-		}
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	location, err := comparison.SelectOutput(path, path == s.defaultPath)
+	if err != nil {
+		return errFolder
+	}
 	s.path, s.warning = path, ""
 	if !s.save(path) {
 		s.warning = "无法记住保存位置，本次选择仅在当前窗口生效。"
 	}
+	if path == s.defaultPath {
+		// Saving the preference may have just created the configuration root.
+		location, err = comparison.SelectOutput(path, true)
+		if err != nil {
+			s.warning = errFolder.Error()
+		}
+	}
+	s.location, o.location = location, location
 	o.state.Paths["output"], o.state.OutputWarning = path, s.warning
 	o.state.Result, o.state.Error, o.state.OpenWarning = nil, "", ""
 	return nil
@@ -197,13 +210,7 @@ func (o *offline) setOutput(path string) error {
 
 func (o *offline) openFolder() error {
 	path := o.state.Paths["output"]
-	if path == "" {
-		return errFolder
-	}
-	if path == o.folders.defaultPath && (!usableRoot(o.folders.root) || os.MkdirAll(path, 0700) != nil) {
-		return errFolder
-	}
-	if info, err := os.Lstat(path); err != nil || !info.IsDir() {
+	if o.location.Check(path, true) != nil {
 		return errFolder
 	}
 	if o.open(path) != nil {
@@ -226,20 +233,12 @@ func (o *offline) runFolder(name string) (*comparison.RunFolder, error) {
 	if strings.TrimSpace(name) == "" {
 		name = autoName()
 	}
-	folder := &comparison.RunFolder{Name: name, CreateParent: parent == o.folders.defaultPath}
-	if err := folder.Validate(); err != nil {
-		return nil, err
-	}
-	if info, err := os.Lstat(parent); err != nil || !info.IsDir() {
-		if !folder.CreateParent || !errors.Is(err, os.ErrNotExist) {
-			return nil, errFolder
-		}
-	}
-	if _, err := os.Lstat(filepath.Join(parent, name)); !errors.Is(err, os.ErrNotExist) {
-		if err == nil {
-			return nil, errors.New("同名文件或目录已存在，请更换目录名")
-		}
+	if o.location == nil {
 		return nil, errFolder
+	}
+	folder := &comparison.RunFolder{Name: name, CreateParent: parent == o.folders.defaultPath, Location: o.location}
+	if err := folder.Check(parent); err != nil {
+		return nil, err
 	}
 	return folder, nil
 }
@@ -249,11 +248,8 @@ func (o *offline) openReport() error {
 		return errors.New("没有可打开的报告")
 	}
 	path := o.state.Result.Report
-	if info, err := os.Lstat(filepath.Dir(path)); err != nil || !info.IsDir() {
-		return errFolder
-	}
-	if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() {
-		return errors.New("报告已移除或为链接")
+	if err := o.state.Result.identity.Check(path); err != nil {
+		return err
 	}
 	if o.open(path) != nil {
 		return errors.New("请从保存目录手动打开报告")

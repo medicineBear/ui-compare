@@ -346,5 +346,5 @@ func (c *collection) confirm(dir string, v *Preview) error {
 			repicks++
 		}
 	}
-	return saveRecord(dir, "precheck.json", map[string]any{"checks": v.checks, "repickCount": repicks, "confirmedAt": time.Now(), "decision": decision})
+	return c.saveRecord(dir, "precheck.json", map[string]any{"checks": v.checks, "repickCount": repicks, "confirmedAt": time.Now(), "decision": decision})
 }

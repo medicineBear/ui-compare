@@ -119,7 +119,7 @@ func compareRegion(ctx context.Context, dir string, i int, key string, snaps map
 		info := c.info
 		info.Image = prefix + "-" + side + ".png"
 		row.Sides[side] = info
-		if err := savePNG(filepath.Join(dir, info.Image), c.image); err != nil {
+		if err := writePNG(ctx, filepath.Join(dir, info.Image), c.image); err != nil {
 			return nil, err
 		}
 		for _, reason := range e.Issues {

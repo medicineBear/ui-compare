@@ -2,6 +2,8 @@ package comparison
 
 import (
 	"bytes"
+	"context"
+	"crypto/sha256"
 	_ "embed"
 	"encoding/json"
 	"fmt"
@@ -38,10 +40,15 @@ var report = template.Must(template.New("report").Funcs(template.FuncMap{
 	},
 }).Parse(reportHTML))
 
-func render(r *Result) error {
+func render(ctx context.Context, r *Result) error {
 	var out bytes.Buffer
 	if err := report.Execute(&out, r); err != nil {
 		return err
 	}
-	return writeFile(filepath.Join(r.Dir, "report.html"), out.Bytes())
+	info, err := commitFile(ctx, filepath.Join(r.Dir, "report.html"), out.Bytes())
+	if err == nil && r.ReportIdentity != nil {
+		r.ReportIdentity.file = info
+		r.ReportIdentity.digest = sha256.Sum256(out.Bytes())
+	}
+	return err
 }

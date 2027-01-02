@@ -297,7 +297,7 @@ func (a *attempt) scan(ctx context.Context, dir string, plan TilePlan, source Ti
 			return err
 		}
 		name := "part-" + rand.Text() + ".png"
-		if err := comparison.SaveTile(dir, name, part); err != nil {
+		if err := comparison.SaveTileContext(ctx, dir, name, part); err != nil {
 			return err
 		}
 		entry.Tiles = append(entry.Tiles, comparison.CaptureTile{

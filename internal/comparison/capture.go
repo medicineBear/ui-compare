@@ -14,13 +14,17 @@ type CaptureRegion = region
 type CaptureTile = tile
 
 func SaveSnapshot(dir string, snap *CaptureSnapshot) error {
+	return SaveSnapshotContext(context.Background(), dir, snap)
+}
+
+func SaveSnapshotContext(ctx context.Context, dir string, snap *CaptureSnapshot) error {
 	if snap == nil || (snap.Side != "before" && snap.Side != "after") {
 		return errors.New("无效的采集方向")
 	}
 	if err := snap.validate(snap.Side); err != nil {
 		return err
 	}
-	return saveJSON(filepath.Join(dir, snap.Side, "snapshot.json"), snap)
+	return writeJSON(ctx, filepath.Join(dir, snap.Side, "snapshot.json"), snap)
 }
 
 func tileName(name string) bool {
@@ -29,10 +33,14 @@ func tileName(name string) bool {
 
 // SaveTile receives only pixels that have already passed redaction checks.
 func SaveTile(dir, name string, img image.Image) error {
+	return SaveTileContext(context.Background(), dir, name, img)
+}
+
+func SaveTileContext(ctx context.Context, dir, name string, img image.Image) error {
 	if !tileName(name) || img == nil || !validSize(img.Bounds().Dx(), img.Bounds().Dy()) {
 		return errPNG
 	}
-	return savePNG(filepath.Join(dir, name), img)
+	return writePNG(ctx, filepath.Join(dir, name), img)
 }
 
 func MeasureRegion(ctx context.Context, dir string, e *CaptureRegion) (covered, conflicts int, err error) {
