@@ -27,6 +27,14 @@ UICompare capture scene.local.json --cdp-port 9222
 
 默认按已有区域、单侧候选和手动绑定采集。若省略 `regions` 或指定 `--auto`，则重新发现区域并写入新任务，保留原文件。显式空数组且没有待确认项时只采集视口。比较后终端打印状态、判定和 `report.html` 的绝对路径。差异阈值默认为 12，取值 0–255。完整比较返回 0，部分完成或待复核返回 2。失败与取消同上。
 
+## 桌面导入场景文件
+
+桌面侧栏「自定义场景」提供「导入场景文件」按钮，用系统选框选择 JSON。读取与校验复用 `capture.ReadConfig` 和 `capture.ParseConfig`，与命令行相同的重复键、空值、数据类型、两侧选择器/框架路径、区域名和 4 MiB 上限检查。导入失败给出对应的脱敏错误，不改变当前绑定、已暂存配置或页面，不导航，也不创建任务目录。
+
+校验通过后界面只显示脱敏摘要：场景名、旧版与新版来源（仅协议、主机和端口）、采集范围、区域与待确认数量、强制遮挡与自定义规则数量、日期/时间模式、默认遮挡开关、状态和弹窗定位是否存在、允许来源数、分块与时限以及发现异常数。不展示入口路径、查询参数、片段、选择器、遮挡原文或允许来源列表；导入的原始配置文件不写入快照、HTTP 响应或日志。`capture.Config` 仍禁止直接 `MarshalJSON`，自动发现时只按既有脱敏约定导出 `scene.auto.local.json`。
+
+导入不导航页面，只在用户于已绑定、已探测并授权的 Edge 上勾选确认并点击「开始采集」时应用。桌面界面保留差异阈值、保存位置、目录名称和自动打开设置；文件中的 `scope`、`masks`、`state`、`regions`、`pending`、`dialogSelector`、`defaultMasks`、时间/日期/自定义规则、`allow`、`maxTiles` 和 `timeout` 按 `capture FILE` 方式执行。省略 `regions` 会重新发现并写出脱敏配置，显式 `[]` 且无待确认项只采集视口，待确认单侧项作为待复核证据保留；入口不一致、来源未授权、未绑定/未探测、显示环境不符或密码/OTP 校验失败时停止并给出对应提示。采集支持取消与现场恢复，保存目录仍走桌面路径身份校验。点击「取消导入」、切换内置场景或取消采集后不残留暂存配置。
+
 Go 的 `discovery.json` 记录格式版本（`version`）和异常计数（`issueCount`），按旧版、新版分别列出脱敏的框架清单和区域清单。框架记录含本地序号 `frame`、父序号 `parent`、结构路径 `frames`、深度 `depth`、状态 `status`、跳过原因 `reason`、可见性 `visible`、滚动区数 `scrollCount` 和候选数 `scrollCandidates`。区域记录含候选编号 `id`、所属框架 `frame`、结构路径 `frames`、结构选择器 `selector`、内容尺寸 `extent`、可见性 `visible`、固定边界 `insets`、虚拟滚动 `virtual`、类型 `kind`、滚动方向 `axes`、视口 `viewport`、是否位于框架 `framed` 和跳过原因 `skip`，另计跳过的框架数 `skippedCount` 和跳过的区域数 `skippedRegions`。清单不含来源、完整 URL、CDP 标识、业务键、标签、角色和上下文，非结构选择器及其路径会留空。复用时请检查 `scene.auto.local.json`，特别是下方列出的待补字段。Windows GUI 发行包可能缺少控制台，现场命令应使用可读写终端的构建。
 
 ## Go 接口
@@ -36,6 +44,7 @@ Go 的 `discovery.json` 记录格式版本（`version`）和异常计数（`issu
 | `capture.ReadConfig(path)`、`capture.ParseConfig(data)` | 从文件或字节读取原版手写配置和 `scene.auto.local.json`，校验并展开两侧规则 |
 | `rule.For("before")`、`rule.For("after")` | 取得旧版或新版实际使用的框架路径、选择器、固定边界与虚拟滚动标志 |
 | `cfg.DialogSelectors()` | 按旧版、新版顺序返回两个弹窗选择器 |
+| `cfg.Summary()` | 返回仅含场景名、两侧来源和数量的脱敏摘要，用于桌面展示，不含路径、参数、选择器或遮挡原文 |
 | `capture.SameTarget(actual, expected)` | 登录后复核当前地址与配置入口 |
 | [`Manager.Capture` 和 `CaptureOptions.Config`](../internal/edge/collect.go) | 将已解析配置与已授权的双标签、探测复核凭据、输出目录和阈值一起传入。[应用配置](../internal/edge/plan.go)时使用指定的范围和遮挡，`Auto: true` 才强制替换已有区域及待确认项 |
 | `cfg.ExportAuto(dir)` | 在已有任务目录中新建 `scene.auto.local.json`，拒绝覆盖同名文件 |
@@ -72,7 +81,7 @@ go test -count=1 -race -run '^Test(Config|SameTarget)' ./internal/capture
 go vet ./internal/capture
 ```
 
-测试读取三份内置样例及合成的原版发现配置，覆盖两侧覆盖规则、登录后路由与重复查询参数、一对一绑定、导出再读取、缺少遮挡时停止、错误信息脱敏和禁止覆盖文件。此组检查不启动浏览器。真实 Edge 框架及弹窗验收见[现场采集说明](collection.md)，打包及 Windows 目标机仍需单独验证。
+测试读取三份内置样例及合成的原版发现配置，覆盖两侧覆盖规则、登录后路由与重复查询参数、一对一绑定、导出再读取、缺少遮挡时停止、错误信息脱敏、脱敏摘要和禁止覆盖文件。桌面导入另运行 `go test -count=1 -run '^TestDesktopSceneImport' .`，核对导入端点、校验错误、应用配置、取消和越权拒绝；设置 `UI_COMPARE_EDGE=1` 后运行 `TestLocalDesktopSceneImport` 与 `TestLocalConfiguredCancelRestores` 验证合成页面导入采集、待确认单侧、取消恢复和未授权来源拒绝。此组检查不启动浏览器时仍覆盖桌面请求处理器。真实 Edge 框架及弹窗验收见[现场采集说明](collection.md)，打包及 Windows 目标机仍需单独验证。
 
 安装并允许本机调试 Edge 后，另跑[文件到采集的回归](../internal/edge/config_test.go)。测试创建临时浏览器配置和本机合成页面。
 
