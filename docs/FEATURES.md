@@ -1,6 +1,6 @@
 # UI Compare 功能清单与代码索引
 
-2027-01-02 · Go 基线 `go@5cd0dc7` · 11.6 增量 `d164059` · 11.7 增量 `6713274` · 11.8–11.10 更新至 `81b3962`、`9ef7f2e`、`875afb8` · 11.9 复验修正 `9d9029c`、`877e095` · 场景配置复核至 `0a71b7e`（本地集成 `24de335`） · 4.1–4.4、4.7 弹窗诊断更新至 `81b1f32` · 2.4–2.10、3.6、3.10 标签诊断统计与置前复测更新至 `01c556b` · 10.8 双 PDF 命令行阶段 `71d9d67` · [旧版差异基线](MIGRATION_GAPS.md) · [技术栈](tech-stack.md)
+2027-01-02 · Go 基线 `go@5cd0dc7` · 11.6 增量 `d164059` · 11.7 增量 `6713274` · 11.8–11.10 更新至 `81b3962`、`9ef7f2e`、`875afb8` · 11.9 复验修正 `9d9029c`、`877e095` · 场景配置复核至 `0a71b7e`（本地集成 `24de335`） · 4.1–4.4、4.7 弹窗诊断更新至 `81b1f32` · 2.4–2.10、3.6、3.10 标签诊断统计与置前复测更新至 `01c556b` · 10.8 双 PDF 命令行阶段 `71d9d67`、日语/标准字体精度回归 `b370aa5` · [旧版差异基线](MIGRATION_GAPS.md) · [技术栈](tech-stack.md)
 
 UI Compare 用于在本机对比新旧界面。可以从专用 Edge 采集两侧页面，也可以直接比较已脱敏的 PNG、双 PDF（命令行）或重放 v1 快照。报告分别说明采到了多少、哪些像素可比、发现了哪些变化。遇到无法自动配对的单侧截图，可人工复核后另存重算。
 
@@ -234,13 +234,13 @@ UI Compare 用于在本机对比新旧界面。可以从专用 Edge 采集两侧
 | 10.5 | 保留选区与配对记录 | 普通重放复制已有的选区确认与一对一人工配对记录，沿用原有配对关系。 | 已接通 |
 | 10.6 | 离线模拟验证 | 在内存生成固定表头下的合成订单正文，每侧 16 块，包含一处 40 × 20 的颜色变化。 | 已接通 |
 | 10.7 | 缺块模拟 | 勾选缺块后，新版缺少第 2 行第 2 块，报告显示部分完成和灰色缺失范围。 | 已接通 |
-| 10.8 | 双 PDF 对比 | 命令行 `UICompare pdf 旧版.pdf 新版.pdf [--output 目录] [--dpi 144] [--threshold 12]` 用内嵌 PDFium WASM 依次渲染两侧并按页配对，每页生成区域「PDF 第 N 页」和整页白底 PNG 分块，复用现有差异/报告管线与退出码。页数不等时保留单侧证据并在报告明确 `missing page`。加密 PDF 不在 CLI 暴露密码；桌面离线 PDF 入口留后续阶段。详见[双 PDF 对比](offline-pdf.md)。 | 已接通 |
+| 10.8 | 双 PDF 对比 | 命令行 `UICompare pdf 旧版.pdf 新版.pdf [--output 目录] [--dpi 144] [--threshold 12]` 用内嵌 PDFium WASM 依次渲染两侧并按页配对，每页生成区域「PDF 第 N 页」和整页白底 PNG 分块，复用现有差异/报告管线与退出码。页数不等时保留单侧证据并在报告明确 `missing page`。内嵌子集日文字体正常渲染并有确定性像素回归；非内嵌日文/中文 CJK 字体在 WASM 下缺字形（已知限制），Helvetica/Times 标准字体的确定性差异已记录。加密 PDF 不在 CLI 暴露密码；桌面离线 PDF 入口留后续阶段。详见[双 PDF 对比](offline-pdf.md)。 | 已接通 |
 
 **关键代码**　[offline.tsx](../frontend/src/offline.tsx) · [offline.go](../offline.go) · [cli.go](../cli.go) · [cli_pdf.go](../cli_pdf.go) · [files.go](../internal/comparison/files.go) · [compare.go](../internal/comparison/compare.go) · [pdf.go](../internal/comparison/pdf.go) · [pdfrender.go](../internal/pdfrender/pdfrender.go) · [输入格式回归](../internal/comparison/compare_test.go) · [双 PDF 说明](offline-pdf.md) · [第三方声明](../THIRD_PARTY_NOTICES.md)
 
 **最小验证**　用同一张已脱敏 PNG 做双图对比，确认可比范围内无变化。以阈值 255 分别重放完整和缺块模拟任务，前者应显示可比范围内无变化，后者应显示结论待定，原任务均保持不变。运行 `UICompare pdf` 对比合成多页 PDF，核对页区域、旋转/尺寸元数据、退出码和缺失页单侧证据。
 
-**10.8 PDF 回归**　运行 `go test -count=1 ./internal/pdfrender`，以及 `go test -count=1 -run '^TestPDF' ./internal/comparison .`，验证仓库合成 PDF 夹具（文字/矢量、图片/SMask、透明、旋转、多页、非内嵌 CJK、损坏、加密、取消、超限、输出隔离）及 `pdf` 命令退出码 0/2/1/130、缺失页单侧证据和失败/取消清理。另运行 `go test -count=1 -run '^TestPNGInputsRejectPDF$' ./internal/comparison`，确认双图导入和快照重放仍拒绝伪装成 PNG 的合成 PDF。
+**10.8 PDF 回归**　运行 `go test -count=1 ./internal/pdfrender`，以及 `go test -count=1 -run '^TestPDF' ./internal/comparison .`，验证仓库合成 PDF 夹具（文字/矢量、图片/SMask、透明、旋转、多页、内嵌子集日文字体、非内嵌中文/日文字体、Helvetica/Times 标准字体确定性差异、损坏、加密、取消、超限、输出隔离）及 `pdf` 命令退出码 0/2/1/130、缺失页单侧证据和失败/取消清理。另运行 `go test -count=1 -run '^TestPNGInputsRejectPDF$' ./internal/comparison`，确认双图导入和快照重放仍拒绝伪装成 PNG 的合成 PDF。
 
 ### 11 命令行与自动化
 
@@ -293,7 +293,7 @@ UI Compare 用于在本机对比新旧界面。可以从专用 Edge 采集两侧
 
 - **授权与数据**　只使用获准的专用浏览器和测试数据。操作者须核实外部实例的配置与监听范围。离线输入须先脱敏，重放沿用原遮挡结果，修改遮挡规则须重新采集。本机方案明文保存，跨节点文字、自绘内容、图片和 Canvas 需要人工核查。见[遮挡说明](masks.md)。
 - **覆盖与判定**　每个区域最多 1,200 万像素，每区每轮最多 100 块。虚拟列表、父级裁剪、预算耗尽和拼接冲突会影响结果。视口与滚动区域可能重复包含同一处变化，区域合计不能直接当作整页去重数。漏采、遮挡或无共同可比像素均不能证明相同。见[滚动分块](tiles.md)。
-- **入口范围**　命令行发现和采集可读取配置，桌面尚不能导入任意场景。10.8 双 PDF 对比阶段 1 仅提供命令行入口，桌面离线 PDF 入口、安全密码输入留后续阶段；非内嵌 CJK 字体在 WASM 下缺字形，Windows 11 实机与真实业务 PDF 未验证。见[配置兼容](config.md)、[双 PDF 对比](offline-pdf.md)和[迁移进度](MIGRATION_PROGRESS.md)。
+- **入口范围**　命令行发现和采集可读取配置，桌面尚不能导入任意场景。10.8 双 PDF 对比阶段 1 仅提供命令行入口，桌面离线 PDF 入口、安全密码输入留后续阶段；内嵌子集日文字体可确定性渲染，非内嵌日文/中文 CJK 字体在 WASM 下缺字形，Helvetica/Times 度量按当前渲染器元数据记录；Windows 11 实机与真实业务 PDF 未验证。见[配置兼容](config.md)、[双 PDF 对比](offline-pdf.md)和[迁移进度](MIGRATION_PROGRESS.md)。
 - **合成演示与自检**　演示仅使用临时 Edge 和本机合成站点，导出的临时地址随任务结束失效。模拟登录只检查本机合成页面的原标签恢复，不验证业务登录。离线预览不启动 Edge，仅评分模式不截图，两者新建任务后失败或中断保留脱敏 `manifest.json`。自检使用真实桌面窗口和模拟标签，不连接 Edge，不保留临时报告。
 - **现场命令**　默认启动两个独立持久配置，`--cdp-port` 只接入经人工确认的本机专用 Edge。跨源框架同时需要配置授权和人工确认。Go 探测会阻止未获准框架进入发现流程。参数语法错误返回 2，已建任务的失败返回 1，取消返回 130。发现有待确认项、采集不完整或需复核时返回 2。交互命令需要可读写的控制台。
 - **目标机验收**　已有记录覆盖 macOS 上的 Edge 合成页面和 Windows 交叉编译。仍需在 Windows 执行发行构建，并在目标机 WebView2 验证启动、原生选框、缩放、滚动条、点选、取消恢复、报告打开和退出。

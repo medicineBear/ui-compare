@@ -48,7 +48,9 @@ UICompare pdf 旧版.pdf 新版.pdf [--output 目录] [--dpi 144] [--threshold 1
 
 已知限制：
 
-- **非内嵌 CJK 字体缺字形**：WASM 沙箱没有宿主字体和系统字体回退能力。PDF 未嵌入 CJK 字体（如仅引用 SimSun/CIDFontType2 而无 `FontFile2`）时，页面可能渲染为空白。仓库回归夹具 `internal/pdfrender/testdata/cjk_nonembedded.pdf` 验证当前版本该类页面不报错但无字形像素。文字、矢量、图片、SMask、透明、旋转和内嵌字体的页面可正常渲染。
+- **非内嵌 CJK 字体缺字形（中文与日文）**：WASM 沙箱没有宿主字体和系统字体回退能力。PDF 未嵌入 CJK 字体（如仅引用 SimSun 或 MS Gothic/Meiryo 风格 CIDFontType2 而无 `FontFile2`）时，页面可能渲染为空白。仓库回归夹具 `cjk_nonembedded.pdf`（中文）和 `japanese_nonembedded.pdf`（日文，MS Gothic 风格、无 `FontFile2`）在当前版本均验证为不报错但 0 个非白像素。已嵌入字体可正常渲染：`japanese_embedded.pdf` 使用内嵌 Noto Sans JP 子集（日文汉字/假名 + 英文数字），72 DPI 下 300×100 页得到 1292 个非白像素，像素 SHA-256 为 `15de2ef6b9168b3a07c6ab3070bbab3ef1665df720a5a5825b9978856b23a858`；交换前两个假名的对照页（`japanese_embedded_changed.pdf`）逐像素变化 194 像素、包围框 24×11（`(46,40)–(70,51)`），阈值 12 的对比报告 168 个变化像素和两个 11×11 差异框 `[47,40,11,11]`、`[59,40,11,11]`。文字、矢量、图片、SMask、透明、旋转和内嵌字体的页面可正常渲染。
+- **英语标准字体 Helvetica / Times 的确定性差异**：未嵌入的 Type1 标准字体由内嵌 PDFium WASM 自带替代字体渲染。对同一文本 `Invoice 2027`、72 DPI、300×100 页：Helvetica 为 1594 个非白像素（像素 SHA-256 `a923d0603b9e0b9c176caaf7bbd1976b6b231136dc9fc4b3102c56d40e5e1eed`），Times-Roman 为 1291 个非白像素（`3b0a5115369d209f776e8051dccf9a4ab0d223b9a66c92ef75082e826c2ed192`）；两者逐像素差异 2000 像素，包围框 159×22（`(10,39)–(169,61)`），阈值 12 对比报告 1725 个变化像素和 6 个差异框 `[10,39,23,21]`、`[33,45,15,16]`、`[47,45,22,16]`、`[63,39,5,5]`、`[69,45,29,16]`、`[101,40,67,21]`。这些数字是当前固定渲染器元数据（PDFium chromium/8111 / `a50f1a595`、`go-pdfium v1.21.6`、wasm SHA-256 见上）下的确定性结果；换用其他 PDFium 版本或查看器时替代字体与度量可能不同。
+- **适用边界**：目标 PDF 以日语、英语和数字为主时，含内嵌日语字体的文档可以依赖当前逐页渲染与确定性像素回归；仅引用未嵌入的日文/中文字体仍可能缺字形，需要先嵌入字体或在桌面流程中人工复核。升级 PDFium 或 go-pdfium 时，应同步更新渲染器元数据、上述回归数值和测试夹具。
 - PDFium 不执行 PDF 内嵌 JavaScript、外部资源或系统字体加载；`RenderForm=false`，不填写交互表单。仅渲染页面内容及页面旋转后的位图，不提供 PDF 文本提取或 OCR。
 - 不支持在 CLI 输入加密 PDF 密码；仅后续桌面入口提供安全密码输入。
 - 渲染在单实例内串行执行；取消在页间或渲染调用边界生效，无法中断单页内部 PDFium 调用。
@@ -56,7 +58,7 @@ UICompare pdf 旧版.pdf 新版.pdf [--output 目录] [--dpi 144] [--threshold 1
 
 ## 仓库内合成回归与验证
 
-合成夹具位于 [`internal/pdfrender/testdata`](../internal/pdfrender/testdata/README.md)，覆盖文字/矢量、图片/SMask、透明、旋转、多页、非内嵌 CJK、损坏、加密、取消、超限和输出隔离；可用 `go run internal/pdfrender/testdata/gen.go` 重新生成。
+合成夹具位于 [`internal/pdfrender/testdata`](../internal/pdfrender/testdata/README.md)，覆盖文字/矢量、图片/SMask、透明、旋转、多页、内嵌子集日文字体、非内嵌中文/日文字体、Helvetica/Times 标准字体确定性差异、损坏、加密、取消、超限和输出隔离；可用 `go run internal/pdfrender/testdata/gen.go` 重新生成。
 
 ```sh
 go test -count=1 ./internal/pdfrender
@@ -75,10 +77,12 @@ bin/UICompare pdf internal/pdfrender/testdata/multipage.pdf internal/pdfrender/t
 
 第一条命令应返回 `0`（完整、`changed`，第 2 页检出 900 个变化像素）；第二条应返回 `2`（`partial`、`unknown`，报告含 `missing page`）。损坏、空、加密、超限和取消分别返回 `1` 或 `130`，并在新任务目录保留失败记录且不残留 PNG/快照。
 
+日语与标准字体精度回归由 `go test -count=1 ./internal/pdfrender` 中的 `TestJapaneseFontRendering`、`TestEnglishStandardFontsDeterministic`，以及 `go test -count=1 -run '^TestPDF' ./internal/comparison .` 中的 `TestPDFJapaneseAndLatinFontRegression`、`TestPDFCLIJapaneseFontRegression` 覆盖。
+
 同时运行现有完整检查：`go test -count=1 -tags production ./...`、`go test -count=1 -race -tags production ./...`、`go test -count=1 -run TestDevProxyKeepsScenarioAPI .`、`go vet ./...`、`git diff --check`、`pnpm --dir frontend build`、`pnpm --dir frontend test`、`node tests/probe.cjs`。Windows x64 单文件交叉构建使用 `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -mod=readonly -tags production -trimpath -ldflags="-s -w -H windowsgui" -o bin/UICompare.exe .`，并核对 PE 导入仅来自 `kernel32.dll`、无 `pdfium.dll`。
 
 ## 未验证范围
 
 - Windows 11 实机与 WebView2 下的 GUI 启动、文件选择和 PDF 渲染未运行；仅做 Windows x64 交叉构建与 PE 导入检查。
 - 未获得授权验证真实业务 PDF、企业打印/字体嵌入策略或大型文档性能。
-- 非内嵌 CJK 字体在 WASM 下缺字形为当前已知限制；桌面离线 PDF 导入、安全密码输入和后续版本兼容策略尚未进入本阶段。
+- 非内嵌 CJK（含日文、中文）字体在 WASM 下缺字形、真实日文业务 PDF 未验收为当前已知限制；桌面离线 PDF 导入、安全密码输入和后续版本兼容策略尚未进入本阶段。

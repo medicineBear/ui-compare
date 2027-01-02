@@ -31,7 +31,7 @@
 | 命令行发现与采集 | `discover --config` / `capture` / `--auto` / `--cdp-port` 交互登录、逐轮授权、取消和退出码（0/1/2/130）实跑通过。只发现不写截图，成功只写发现文件、配置和进度 | [TestLocalCLIDiscover](../cli_live_test.go) · [TestLocalCLICapture](../cli_capture_test.go) · [现场命令](config.md) |
 | 跨进程高分屏框架 | 有界面独立配置下，跨站 iframe 发现后按导出配置或 `--auto` 回采均返回 0，区域和视口分别检出 900 个变化像素。子框架 CSS 像素边界取整不回退尺寸保护 | [TestLocalCLICrossFrame](../cli_cross_test.go) |
 | 受管取消与登录重选 | CDP 通信中 Ctrl+C 返回 130，仅退出本次自启实例、保留用户数据并可在同目录重开。原标签仍有可见密码框时先拦截，再逐个置前确认已登录新页，拒绝或歧义不自动采集 | [TestLocalCLIBusyCancel](../cli_cross_test.go) · [TestLocalCLIPasswordRelogin](../cli_password_test.go) · [TestLocalConfiguredPasswordAlternates](../internal/edge/configured_review_test.go) |
-| 双 PDF 对比（命令行阶段 1） | 仓库合成 PDF 夹具覆盖文字/矢量、图片/SMask、透明、旋转、多页、非内嵌 CJK、损坏、加密、取消、超限与输出隔离；验证退出码 0/2/1/130、missing page 单侧证据、失败/取消清理和元数据 | [pdfrender 测试](../internal/pdfrender/pdfrender_test.go) · [comparison 集成测试](../internal/comparison/pdf_test.go) · [CLI 测试](../cli_pdf_test.go) · [说明](offline-pdf.md) |
+| 双 PDF 对比（命令行阶段 1） | 仓库合成 PDF 夹具覆盖文字/矢量、图片/SMask、透明、旋转、多页、内嵌子集日文字体、非内嵌中文/日文字体、Helvetica/Times 标准字体确定性差异、损坏、加密、取消、超限与输出隔离；验证退出码 0/2/1/130、missing page 单侧证据、失败/取消清理和元数据 | [pdfrender 测试](../internal/pdfrender/pdfrender_test.go) · [comparison 集成测试](../internal/comparison/pdf_test.go) · [CLI 测试](../cli_pdf_test.go) · [说明](offline-pdf.md) |
 
 在已安装 Edge 且允许本机调试的开发机上，先执行常规检查，再按需复验浏览器流程。默认 Go 测试会跳过需要真实 Edge 的用例。
 

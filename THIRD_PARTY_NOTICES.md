@@ -30,6 +30,12 @@
 | musl libc | MIT | Copyright 2005-2020 Rich Felker, et al. |
 | LLVM libc++ / libc++abi / compiler-rt | Apache-2.0 WITH LLVM-exception | Copyright The LLVM Project。 |
 
+### 测试夹具字体
+
+| 组件 | 版本 / 来源 | 许可 | 说明 |
+| --- | --- | --- | --- |
+| Noto Sans JP 子集（`internal/pdfrender/testdata/noto-sans-jp-subset.ttf`） | `@fontsource/noto-sans-jp` 6.0.2 的 Noto Sans JP 子集，仅保留合成夹具文本所需字形并重命名为 UICompare JP Subset | SIL Open Font License 1.1 | 仅用于仓库内合成 PDF 夹具与精度回归测试，不随生产二进制分发；版权与许可全文见 `internal/pdfrender/testdata/OFL-NotoSansJP.txt`。 |
+
 ## Go 模块依赖
 
 除 PDF 渲染栈外，Go 构建还使用下列直接或间接模块；版本以 `go.mod` 和 `go.sum` 为准。
@@ -345,6 +351,7 @@ Apache License 2.0 全文适用于 wazero、Abseil、go-commons-pool、purego �
 - **Anti-Grain Geometry 2.3**：AGG 许可；Copyright (C) 2002-2005 Maxim Shemanarev (McSeem)。
 - **fast_float**：MIT 许可；Copyright 2021 The fast_float authors。
 - **ICU**：Unicode License 3.0 及其他兼容开源许可；Copyright 2016-2026 Unicode, Inc. 及 ICU 贡献者。
+- **Noto Sans JP 子集**：SIL Open Font License 1.1；Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'；子集仅用于测试夹具，完整许可见 `internal/pdfrender/testdata/OFL-NotoSansJP.txt`。
 - **Emscripten / musl / LLVM runtime**：Emscripten 为 MIT 或 University of Illinois/NCSA；musl 为 MIT；LLVM libc++、libc++abi、compiler-rt 为 Apache-2.0 WITH LLVM-exception。相应版权与许可文本见各上游发行包。
 - **coder/websocket**：ISC 许可；Copyright (c) 2025 Coder。
 - **Wails**：MIT 许可；Copyright (c) 2018-Present Lea Anthony。
