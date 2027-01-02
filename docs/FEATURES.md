@@ -1,6 +1,6 @@
 # UI Compare 功能清单与代码索引
 
-2027-01-02 · Go 基线 `go@5cd0dc7` · 11.8–11.10 更新至 `81b3962`、`9ef7f2e`、`875afb8` · 11.9 复验修正 `9d9029c`、`877e095` · 场景配置复核至 `0a71b7e`（本地集成 `24de335`） · [旧版差异基线](MIGRATION_GAPS.md)
+2027-01-02 · Go 基线 `go@5cd0dc7` · 11.8–11.10 更新至 `81b3962`、`9ef7f2e`、`875afb8` · 11.9 复验修正 `9d9029c`、`877e095` · 场景配置复核至 `0a71b7e`（本地集成 `24de335`） · 4.1–4.4、4.7 弹窗诊断更新至 `81b1f32` · [旧版差异基线](MIGRATION_GAPS.md)
 
 UI Compare 用于在本机对比新旧界面。可以从专用 Edge 采集两侧页面，也可以直接比较已脱敏的 PNG 或重放 v1 快照。报告分别说明采到了多少、哪些像素可比、发现了哪些变化。遇到无法自动配对的单侧截图，可人工复核后另存重算。
 
@@ -100,7 +100,7 @@ UI Compare 用于在本机对比新旧界面。可以从专用 Edge 采集两侧
 
 | 编号 | 功能 | 简明说明 | 状态 |
 | --- | --- | --- | --- |
-| 4.1 | 自动识别采集 | 两侧有对应弹窗时优先采集弹窗，均无弹窗时采集整页。仅一侧有弹窗或标题冲突时停止并提示。 | 已接通 |
+| 4.1 | 自动识别采集 | 两侧有对应弹窗时优先采集弹窗，均无弹窗时采集整页。仅一侧有弹窗、多个独立弹窗或标题冲突时停止，显示双侧脱敏弹窗候选清单并可转手动点选。 | 已接通 |
 | 4.2 | 整页采集 | 关闭两侧弹窗后，采集初始视口和识别出的滚动区域。仅采到初始视口时提示覆盖不足。 | 已接通 |
 | 4.3 | 弹窗采集 | 选「仅当前弹窗」，两侧各打开一个目标弹窗，限定在弹窗及其内部框架和滚动区域。 | 已接通 |
 | 4.4 | 手动选区采集 | 选「手动点选」，在 Edge 主文档用滚轮或方向键调整元素层级，单击选中外框，Esc 取消。 | 已接通 |
@@ -113,9 +113,9 @@ UI Compare 用于在本机对比新旧界面。可以从专用 Edge 采集两侧
 | 4.11 | 取消采集 | 运行中可点击「取消任务」，工具在可中断处停止，正式任务记录取消状态。 | 已接通 |
 | 4.12 | 现场恢复 | 采集结束或取消后尽力恢复滚动位置、样式与原活动标签，页面变化或断连可能影响恢复。 | 已接通 |
 
-**关键代码**　[capture.tsx](../frontend/src/capture.tsx) · [capture.go](../capture.go) · [output.tsx](../frontend/src/output.tsx) · [output.go](../output.go) · [regions.go](../internal/edge/regions.go) · [selection.go](../internal/edge/selection.go) · [sampling.go](../internal/edge/sampling.go) · [collect.go](../internal/edge/collect.go)
+**关键代码**　[capture.tsx](../frontend/src/capture.tsx) · [capture.go](../capture.go) · [output.tsx](../frontend/src/output.tsx) · [output.go](../output.go) · [regions.go](../internal/edge/regions.go) · [selection.go](../internal/edge/selection.go) · [sampling.go](../internal/edge/sampling.go) · [collect.go](../internal/edge/collect.go) · [diagnosis.go](../internal/edge/diagnosis.go) · [dialog.js](../internal/capture/scripts/dialog.js)
 
-**最小验证**　只重选新版，核对旧版选区及确认记录。另一次在滚动中取消并检查恢复情况。整页只采到初始视口时核对部分完成提示。
+**最小验证**　只重选新版，核对旧版选区及确认记录。另一次在滚动中取消并检查恢复情况。整页只采到初始视口时核对部分完成提示。绑定后点「弹窗诊断」，一侧放两个独立弹窗，核对数量、依据、尺寸、框架数和标题布尔值及「切换到手动点选」，诊断只读且不产生截图。
 
 **4.9 本机偏好**　Windows 根目录为 `%LOCALAPPDATA%\UICompare`，macOS 为 `~/.ui-compare`。仅默认的 `Reports` 可按需创建。自选位置失效时停止并提示重新选择。根目录的 `desktop-output.json` 只保存明文父目录。没有此文件时尝试只读旧版 `desktop.ini` 的 `[reports]` 中的 `folder` 字符串。格式损坏会提示并回到默认位置，写入失败时保留本窗口选择。不要分享偏好文件。
 
