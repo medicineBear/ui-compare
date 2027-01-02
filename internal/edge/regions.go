@@ -238,11 +238,12 @@ type planned struct {
 }
 
 type inventory struct {
-	items     []regionTarget
-	frames    int
-	frameRows []map[string]any // snapshot summary, no locators
-	records   []discoveryFrame
-	skipped   int
+	items          []regionTarget
+	frames         int
+	frameRows      []map[string]any // snapshot summary, no locators
+	records        []discoveryFrame
+	skipped        int
+	skippedRegions int
 }
 
 func (in inventory) candidates() []capture.Candidate {
@@ -341,6 +342,9 @@ func (p *livePage) discover() (inventory, error) {
 					}
 					target.element = el
 				}
+			}
+			if target.meta.Skip != "" {
+				result.skippedRegions++
 			}
 			result.items = append(result.items, target)
 		}

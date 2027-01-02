@@ -31,8 +31,17 @@ func TestLocalRegionDiscovery(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			if in.frames != 1 || len(in.items) != 3 || in.items[1].meta.Skip == "" || in.items[2].meta.Key != "trades" || in.items[2].meta.Context[0] != "A" {
-				t.Fatalf("incorrect discovery %d / %+v", in.frames, in.candidates())
+			skipped := 0
+			for _, item := range in.items {
+				if item.meta.Skip != "" {
+					skipped++
+					if item.meta.Skip != "当前不可见" && item.meta.Skip != "定位失败或不唯一" {
+						t.Fatal("unexpected skip reason", item.meta.Skip)
+					}
+				}
+			}
+			if in.frames != 1 || len(in.items) != 3 || in.items[1].meta.Skip == "" || in.skippedRegions != skipped || in.items[2].meta.Key != "trades" || in.items[2].meta.Context[0] != "A" {
+				t.Fatalf("incorrect discovery %d skipped=%d/%d / %+v", in.frames, skipped, in.skippedRegions, in.candidates())
 			}
 			if _, err := page.descend(in.items[2].frames); err != nil {
 				return err

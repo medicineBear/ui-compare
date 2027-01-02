@@ -213,7 +213,8 @@ func (c *collection) saveDiscovery(dir string) error {
 			items[j] = item{Candidate: t.meta, ID: capture.CandidateID(j), Insets: t.insets, Virtual: t.virtual,
 				Frame: t.frame, Frames: safe.Frames, Selector: safe.Selector, Extent: t.extent, Visible: t.visible}
 		}
-		result[sides[i]] = map[string]any{"frames": in.records, "regions": items, "skippedCount": in.skipped}
+		result[sides[i]] = map[string]any{"frames": in.records, "regions": items,
+			"skippedCount": in.skipped, "skippedRegions": in.skippedRegions}
 	}
 	return c.saveRecord(dir, "discovery.json", result)
 }

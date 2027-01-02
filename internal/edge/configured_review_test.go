@@ -30,7 +30,7 @@ func isolatedPair(t *testing.T) *Manager {
 }
 
 func TestLocalConfiguredPasswordAlternates(t *testing.T) {
-	for _, choice := range []string{"accept", "reject", "originalOnly"} {
+	for _, choice := range []string{"accept", "reject", "originalOnly", "ambiguous"} {
 		t.Run(choice, func(t *testing.T) {
 			m := isolatedPair(t)
 			s := m.active
@@ -45,17 +45,28 @@ func TestLocalConfiguredPasswordAlternates(t *testing.T) {
 			defer site.Close()
 			cfg := &capture.Config{Before: site.URL + "/", After: site.URL + "/", Timeout: 20}
 			blocked, asked := 0, 0
+			var candidatePrompts []string
 			a, err := m.prepareConfig(ctx, cfg, func(prompt string) (string, error) {
 				switch {
 				case strings.Contains(prompt, "人工登录"):
-					if choice != "originalOnly" {
+					switch choice {
+					case "accept", "reject":
 						for _, p := range []*protocol{s.protocol, s.profiles.after.protocol} {
 							if err := p.call(ctx, "", "Target.createTarget", map[string]string{"url": site.URL + "/?ready"}, nil); err != nil {
 								return "", err
 							}
 						}
+					case "ambiguous":
+						for _, url := range []string{"/?ready=1", "/?ready=2"} {
+							if err := s.protocol.call(ctx, "", "Target.createTarget", map[string]string{"url": site.URL + url}, nil); err != nil {
+								return "", err
+							}
+						}
+						if err := s.profiles.after.protocol.call(ctx, "", "Target.createTarget", map[string]string{"url": site.URL + "/?ready"}, nil); err != nil {
+							return "", err
+						}
 					}
-					time.Sleep(450 * time.Millisecond)
+					time.Sleep(500 * time.Millisecond)
 					return "", nil
 				case strings.Contains(prompt, "密码框"):
 					blocked++
@@ -65,12 +76,13 @@ func TestLocalConfiguredPasswordAlternates(t *testing.T) {
 					return "", nil
 				case strings.Contains(prompt, "确认绑定"):
 					asked++
-					if choice == "reject" {
+					candidatePrompts = append(candidatePrompts, prompt)
+					if choice == "reject" || choice == "ambiguous" && asked == 1 {
 						return "n", nil
 					}
 					return "y", nil
 				case strings.Contains(prompt, "YES"):
-					if asked != 2 || choice != "accept" {
+					if choice == "accept" && asked != 2 || choice == "ambiguous" && asked != 3 || choice != "accept" && choice != "ambiguous" {
 						t.Fatal("unexpected final prompt")
 					}
 					return "YES", nil
@@ -78,14 +90,31 @@ func TestLocalConfiguredPasswordAlternates(t *testing.T) {
 				t.Fatal("unexpected prompt", prompt)
 				return "", context.Canceled
 			})
-			if choice == "accept" {
-				if err != nil || !a.Confirmed || asked != 2 {
-					t.Fatal("unable to choose both new pages", err)
+			if choice == "accept" || choice == "ambiguous" {
+				if err != nil || !a.Confirmed {
+					t.Fatal("unable to choose new pages", err)
+				}
+				if choice == "accept" && (asked != 2 || blocked != 1) {
+					t.Fatal("unexpected prompt count", asked, blocked)
+				}
+				if choice == "ambiguous" {
+					want := []string{"before 候选 1/3", "before 候选 2/3", "after 候选 1/2"}
+					if len(candidatePrompts) != len(want) {
+						t.Fatalf("candidate prompts %v", candidatePrompts)
+					}
+					for i, text := range want {
+						if !strings.Contains(candidatePrompts[i], text) {
+							t.Fatalf("missing candidate prompt %q in %v", text, candidatePrompts)
+						}
+					}
 				}
 				for _, d := range s.bound {
-					if !strings.HasSuffix(d.address, "?ready") {
+					if !strings.Contains(d.address, "?ready") {
 						t.Fatal("password page bound")
 					}
+				}
+				if choice == "ambiguous" && !strings.HasSuffix(s.bound[0].address, "?ready=2") {
+					t.Fatal("rejected candidate was bound", s.bound[0].address)
 				}
 			} else if a.Confirmed || err == nil || choice == "reject" && asked == 0 || choice == "originalOnly" && blocked != 2 {
 				t.Fatal("missing refusal or password check", err)

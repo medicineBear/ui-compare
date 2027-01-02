@@ -1,8 +1,8 @@
 # UI Compare 迁移进度
 
-更新于 2027-01-01 · Go 分支 `Yaomou/continue-go-migration` · 原版基线 `0418897` · 已核验功能版本 `8c8b3ca`
+更新于 2027-01-02 · Go 分支 `Yaomou/go-cli-live` · 原版基线 `0418897` · 已核验功能版本 `18a9fdc`
 
-**桌面端已能完成从绑定两张 Edge 标签页到生成报告、复核单侧证据和离线重算的流程。** 原版浏览器命令行入口尚未接入，Windows 目标机和真实业务环境尚未验收。当前批次已收尾，下一阶段由项目负责人安排。双 PDF 比较是新增需求，已暂停，未计入原版迁移范围。
+**桌面端已能完成从绑定两张 Edge 标签页到生成报告、复核单侧证据和离线重算的流程。** 命令行 `discover` 与 `capture` 已接入，并在 macOS 本机 Edge 合成页面完成发现、采集、取消、退出码与单侧复用验收；`browser-demo`、`complex-demo` 与桌面自检命令仍未接入。Windows 目标机和真实业务环境尚未验收。双 PDF 比较是新增需求，已暂停，未计入原版迁移范围。
 
 ## 现在可以使用什么
 
@@ -13,12 +13,12 @@
 | 桌面「离线对比」 | 比较两张已脱敏 PNG、重放已脱敏 v1 快照、运行模拟任务，输出覆盖率、可比范围、差异框和报告 | [离线验收](../examples/README.md#go-离线验收) |
 | 桌面「手动配对」 | 自动配对有歧义时保留单侧证据，可预览、一对一配对、解除并另存重算结果 | [配对与复核](pairing.md) |
 | 桌面「场景预览」 | 只读查看三个内置场景及 JSON。预览不会访问场景网址，也不产生采集证据 | [场景与基线](../examples/README.md) |
-| 命令行 | 无参数启动桌面，`demo`、`images`、`replay` 可运行离线任务 | [命令及退出码](../README.md#同一程序的命令行入口) · [命令分发](../cli.go) |
-| Go 接口与测试 | 可读取、校验原版配置并导出脱敏配置。现场自动发现会生成 `scene.auto.local.json`。合成订单、模拟登录和配对评分可通过测试运行 | [配置兼容](config.md) · [合成演示](fixtures.md) |
+| 命令行 | 无参数启动桌面，`demo`、`images`、`replay`、`discover`、`capture` 可运行离线或现场任务 | [命令及退出码](../README.md#同一程序的命令行入口) · [命令分发](../cli.go) · [现场命令](config.md) |
+| Go 接口与测试 | 可读取、校验原版配置并导出脱敏配置。现场自动发现会生成 `scene.auto.local.json` 和脱敏 `discovery.json`。合成订单、模拟登录和配对评分可通过测试运行 | [配置兼容](config.md) · [合成演示](fixtures.md) |
 
 ## 已验证到哪一步
 
-以下记录对应 `8c8b3ca`。真实浏览器测试使用 macOS 上的 Microsoft Edge、临时配置和本机合成页面。各项结论只适用于表中所列范围。
+以下记录以 `8c8b3ca` 为历史基线，并追加 `18a9fdc` 的命令行现场命令验收。真实浏览器测试使用 macOS 上的 Microsoft Edge、临时配置和本机合成页面。各项结论只适用于表中所列范围。
 
 | 验证范围 | 结果 | 可复核的依据 |
 | --- | --- | --- |
@@ -28,6 +28,9 @@
 | 遮挡、取消与手动选区 | 强制遮挡锚点缺失时未写出截图。取消后恢复滚动和样式。合成页面模拟点选、Esc、单侧重选，验证过期预览拒绝和确认历史 | [采集保护测试](../internal/edge/collect_test.go) · [手动选区测试](../internal/edge/selection_test.go) |
 | 桌面接口 | 通过桌面请求处理器完成进度查询、点选取消、整页采集及报告路径核对。系统选框和打开报告使用模拟回调 | [TestLocalDesktopCapture](../capture_test.go) |
 | 构建产物 | macOS arm64 应用构建及本地临时签名校验通过，链接器提示部分对象的 macOS 版本高于最低目标版本。Windows x64 GUI 单文件交叉编译成功，13,357,056 字节 | [构建说明](../README.md#windows-x64-单文件构建) · [Windows 脚本](../build-windows.cmd) |
+| 命令行发现与采集 | `discover --config` / `capture` / `--auto` / `--cdp-port` 交互登录、逐轮授权、取消和退出码（0/1/2/130）实跑通过。只发现不写截图，成功只写发现文件、配置和进度 | [TestLocalCLIDiscover](../cli_live_test.go) · [TestLocalCLICapture](../cli_capture_test.go) · [现场命令](config.md) |
+| 跨进程高分屏框架 | 有界面独立配置下，跨站 iframe 发现后按导出配置或 `--auto` 回采均返回 0，区域和视口分别检出 900 个变化像素。子框架 CSS 像素边界取整不回退尺寸保护 | [TestLocalCLICrossFrame](../cli_cross_test.go) |
+| 受管取消与登录重选 | CDP 通信中 Ctrl+C 返回 130，仅退出本次自启实例、保留用户数据并可在同目录重开。原标签仍有可见密码框时先拦截，再逐个置前确认已登录新页，拒绝或歧义不自动采集 | [TestLocalCLIBusyCancel](../cli_cross_test.go) · [TestLocalCLIPasswordRelogin](../cli_password_test.go) · [TestLocalConfiguredPasswordAlternates](../internal/edge/configured_review_test.go) |
 
 在已安装 Edge 且允许本机调试的开发机上，先执行常规检查，再按需复验浏览器流程。默认 Go 测试会跳过需要真实 Edge 的用例。
 
@@ -42,7 +45,7 @@ UI_COMPARE_EDGE=1 go test -count=1 -race -tags production -timeout 12m ./...
 
 | 项目 | 当前缺口 | 可用于验收的结果 |
 | --- | --- | --- |
-| 配置驱动的发现与采集 | 尚无 `discover`、`capture` 命令，桌面也没有任意场景文件导入入口 | 只发现时不写截图，正式采集复核来源、业务状态和遮挡。验证 `--auto`、`--cdp-port`、取消及退出码 |
+| 配置驱动的发现与采集 | `discover`、`capture` 已接入。区域改指（滚动时把类别加给其他区域）与弹窗实际范围固化由场景组修复，需联验后复跑；桌面仍不能导入任意场景文件 | 只发现时不写截图，正式采集复核来源、业务状态和遮挡。区域改指与 `a59c956` 弹窗范围修复联验后再核对 `--auto`、取消及退出码 |
 | 演示与桌面自检 | 尚无 `browser-demo`、`complex-demo` 命令。原版 `desktop --self-test` 是否保留等效入口待定 | 可从命令行复现嵌套表格、登录、弹窗、仅配对及离线预览场景，并记录自检方案 |
 | 复杂订单像素验收 | 现有配对评分未覆盖整套订单页面和弹窗的逐像素结果 | 复核华东仓表格 644 × 278、固定列 108 px、表头 30 px，交叉区 3240 像素只计一次。确认弹窗采集排除背景卡片 |
 | Windows 构建与目标机 | 尚未在 Windows 执行 `build-windows.cmd` 或验证系统 WebView2 | 运行发行包，核对启动、原生选框、显示缩放、滚动条、点选、取消恢复、报告打开和退出 |
@@ -61,5 +64,7 @@ UI_COMPARE_EDGE=1 go test -count=1 -race -tags production -timeout 12m ./...
 | 分块与遮挡 | `7dcaf82` 固定区去重及整轮重采 · `91b922a` 稳定采样、写盘前遮挡、恢复和规则方案 |
 | 手动复核与弹窗 | `768c0ee` 一对一配对与重算 · `b25681e` 弹窗范围和子框架移除处理 |
 | 桌面采集接通 | `8c8b3ca` 页面与弹窗采集、选区复核、配置兼容及真实 Edge 合成验收 |
+| 命令行现场命令 | `82b3f00` Go 功能清单基线 · `d164059` 接入 11.6 discover · `b693f23` 11.6 文档 · `6713274` 接入 11.7 capture · `d2b126d` 11.7 文档 |
+| 现场命令修复 | `18a9fdc` 跨进程框架取整、受管取消与同址登录重选，补齐脱敏发现清单 |
 
 后续更新时，同步修改文首的功能版本、受影响的入口、验证结果和待办，并追加对应提交。只记录脱敏结论，遵循[维护指南](../AGENTS.md)。个人配置、业务截图、遮挡原文和带敏感参数的网址不得入库。

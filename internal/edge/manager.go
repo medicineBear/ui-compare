@@ -50,14 +50,19 @@ func (m *Manager) Cancel() {
 func disconnect(p *protocol, managed bool) {
 	if managed {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		if err := p.call(ctx, "", "Browser.close", nil, nil); err != nil && p.process != nil {
-			// If the original wire timed out, retry only on the exact endpoint
-			// verified during this launch. Never reread a reused profile's port.
-			if retry, err := connect(ctx, p.port, p.path); err == nil {
-				_ = retry.call(ctx, "", "Browser.close", nil, nil)
+		err := p.call(ctx, "", "Browser.close", nil, nil)
+		cancel()
+		if err != nil && p.process != nil {
+			// If the original wire timed out or was interrupted, retry only on
+			// the exact endpoint verified during this launch. Use a fresh
+			// bounded context: the old command may have consumed its deadline.
+			// Never reread a reused profile's port.
+			retryCtx, retryCancel := context.WithTimeout(context.Background(), 2*time.Second)
+			if retry, e := connect(retryCtx, p.port, p.path); e == nil {
+				_ = retry.call(retryCtx, "", "Browser.close", nil, nil)
 				retry.close()
 			}
+			retryCancel()
 		}
 	}
 	// Closing this socket also detaches its page sessions. Never close

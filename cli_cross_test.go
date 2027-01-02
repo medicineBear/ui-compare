@@ -78,7 +78,7 @@ func TestLocalCLICrossFrame(t *testing.T) {
 			if strings.HasSuffix(r.URL.Path, "after") {
 				patch = "red"
 			}
-			fmt.Fprintf(w, `<div id="secret-grid" style="width:280px;height:145px;overflow:auto"><main style="height:390px">
+			fmt.Fprintf(w, `<div id="secret-grid" aria-label="private-label" style="width:280px;height:145px;overflow:auto"><main style="height:390px">
 			<div style="height:30px;width:30px;background:%s"></div>
 			<div data-private style="margin-top:20px;width:30px;height:20px;background:lime"></div></main></div>`, patch)
 			return
@@ -189,21 +189,29 @@ func checkMaskedPixels(t *testing.T, dir string) {
 
 func checkDiscovery(t *testing.T, dir string, cfg *capture.Config) {
 	data, err := os.ReadFile(filepath.Join(dir, "discovery.json"))
+	type discoveryFrame struct {
+		Frame, Depth, ScrollCount, ScrollCandidates int
+		Parent                                      *int
+		Status, Reason                              string
+		Visible                                     bool
+		Frames                                      []string
+	}
+	type discoveryRegion struct {
+		ID               string
+		Frame            int
+		Kind, Axes       string
+		Selector         string
+		Frames           []string
+		Extent, Viewport [2]int
+		Insets           [4]int
+		Framed, Virtual  bool
+		Visible          bool
+		Skip             string
+	}
 	type discoverySide struct {
-		Frames []struct {
-			Frame, Depth, ScrollCount int
-			Parent                    *int
-			Status, Reason            string
-			Visible                   bool
-			Frames                    []string
-		}
-		Regions []struct {
-			Frame            int
-			Selector         string
-			Frames           []string
-			Extent, Viewport [2]int
-			Visible          bool
-		}
+		Frames                       []discoveryFrame
+		Regions                      []discoveryRegion
+		SkippedCount, SkippedRegions int
 	}
 	var inventory struct {
 		Version       int
@@ -213,24 +221,28 @@ func checkDiscovery(t *testing.T, dir string, cfg *capture.Config) {
 	if err != nil || json.Unmarshal(data, &inventory) != nil || inventory.Version != 1 || inventory.IssueCount != 0 {
 		t.Fatal("invalid discovery file")
 	}
-	for _, text := range []string{"private-title", "secret-grid", "secret-token", "localhost", "127.0.0.1"} {
+	for _, text := range []string{"private-title", "private-label", "secret-grid", "secret-token", "localhost", "127.0.0.1"} {
 		if bytes.Contains(data, []byte(text)) {
 			t.Fatal("private discovery fields exposed")
 		}
 	}
 	for side, in := range map[string]discoverySide{"before": inventory.Before, "after": inventory.After} {
-		if len(in.Frames) != 4 || len(in.Regions) != 1 {
-			t.Fatalf("expected four frames and one region: %d %d", len(in.Frames), len(in.Regions))
+		if len(in.Frames) != 4 || len(in.Regions) != 1 || in.SkippedCount != 2 || in.SkippedRegions != 0 {
+			t.Fatalf("expected four frames, one region and two skipped: %d %d %d %d", len(in.Frames), len(in.Regions), in.SkippedCount, in.SkippedRegions)
 		}
 		region := in.Regions[0]
 		target := cfg.Regions[0].For(side)
-		if !region.Visible || region.Viewport[0] <= 0 || region.Viewport[0] > 280 || region.Extent != [2]int{region.Viewport[0], 390} || len(region.Frames) != 1 || region.Frames[0] != target.Frames[0] || region.Selector == "" || region.Selector != target.Selector {
-			t.Fatalf("missing metadata visible=%v extent=%v viewport=%v path length=%d selector valid=%v", region.Visible, region.Extent, region.Viewport, len(region.Frames), region.Selector == target.Selector)
+		if region.ID != "R001" || region.Kind != "element" || !strings.Contains(region.Axes, "y") || !region.Framed || !region.Visible || region.Virtual || region.Insets != [4]int{} || region.Skip != "" ||
+			region.Viewport[0] <= 0 || region.Viewport[0] > 280 || region.Extent != [2]int{region.Viewport[0], 390} || len(region.Frames) != 1 || region.Frames[0] != target.Frames[0] || region.Selector == "" || region.Selector != target.Selector {
+			t.Fatalf("missing metadata %+v selector valid=%v", region, region.Selector == target.Selector)
 		}
 		skipped := 0
 		for _, f := range in.Frames {
+			if f.ScrollCandidates != f.ScrollCount {
+				t.Fatal("scroll candidate count mismatch")
+			}
 			if f.Frame == 0 {
-				if f.Parent != nil || f.Frames == nil || len(f.Frames) != 0 {
+				if f.Parent != nil || f.Frames == nil || len(f.Frames) != 0 || f.Status != "ok" || !f.Visible || f.Depth != 0 || f.ScrollCount != 0 {
 					t.Fatal("invalid root")
 				}
 				continue
@@ -239,11 +251,16 @@ func checkDiscovery(t *testing.T, dir string, cfg *capture.Config) {
 				t.Fatal("missing parent path")
 			}
 			if f.Frame == region.Frame {
-				if f.Status != "ok" || !f.Visible || f.ScrollCount != 1 || f.Frames[0] != region.Frames[0] {
+				if f.Status != "ok" || !f.Visible || f.ScrollCount != 1 || f.ScrollCandidates != 1 || f.Frames[0] != region.Frames[0] {
 					t.Fatal("active frame mismatch")
 				}
-			} else if f.Status == "skipped" && f.Reason != "" {
+			} else if f.Status == "skipped" && (f.Reason == "隐藏或零尺寸" || f.Reason == "无 src 的空白文档") {
+				if f.Reason == "隐藏或零尺寸" && f.Visible || f.ScrollCount != 0 || f.ScrollCandidates != 0 {
+					t.Fatal("invalid skipped frame", f)
+				}
 				skipped++
+			} else {
+				t.Fatalf("unexpected frame %+v", f)
 			}
 		}
 		if skipped != 2 {

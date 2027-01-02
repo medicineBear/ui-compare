@@ -27,7 +27,7 @@ UICompare capture scene.local.json --cdp-port 9222
 
 默认按已有区域、单侧候选和手动绑定采集。若省略 `regions` 或指定 `--auto`，则重新发现区域并写入新任务，保留原文件。显式空数组且没有待确认项时只采集视口。比较后终端打印状态、判定和 `report.html` 的绝对路径。差异阈值默认为 12，取值 0–255。完整比较返回 0，部分完成或待复核返回 2。失败与取消同上。
 
-Go 的 `discovery.json` 沿用桌面精简结构，只含框架序号、深度、候选数量及区域结构等，不含原版的完整定位路径和来源。复用时请检查 `scene.auto.local.json`，特别是下方列出的待补字段。Windows GUI 发行包可能缺少控制台，现场命令应使用可读写终端的构建。
+Go 的 `discovery.json` 记录格式版本（`version`）和异常计数（`issueCount`），按旧版、新版分别列出脱敏的框架清单和区域清单。框架记录含本地序号 `frame`、父序号 `parent`、结构路径 `frames`、深度 `depth`、状态 `status`、跳过原因 `reason`、可见性 `visible`、滚动区数 `scrollCount` 和候选数 `scrollCandidates`。区域记录含候选编号 `id`、所属框架 `frame`、结构路径 `frames`、结构选择器 `selector`、内容尺寸 `extent`、可见性 `visible`、固定边界 `insets`、虚拟滚动 `virtual`、类型 `kind`、滚动方向 `axes`、视口 `viewport`、是否位于框架 `framed` 和跳过原因 `skip`，另计跳过的框架数 `skippedCount` 和跳过的区域数 `skippedRegions`。清单不含来源、完整 URL、CDP 标识、业务键、标签、角色和上下文，非结构选择器及其路径会留空。复用时请检查 `scene.auto.local.json`，特别是下方列出的待补字段。Windows GUI 发行包可能缺少控制台，现场命令应使用可读写终端的构建。
 
 ## Go 接口
 
