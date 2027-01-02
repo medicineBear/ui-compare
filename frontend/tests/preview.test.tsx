@@ -10,6 +10,7 @@ import './pairing.test'
 import './capture.test'
 import './diagnosis.test'
 import './scene.test'
+import './offline.test'
 
 const samples = ['auto', 'demo', 'scene'].map(name =>
   JSON.parse(readFileSync('../examples/' + name + '.json', 'utf8'))
@@ -52,6 +53,7 @@ test('离线对比保留场景入口，未选图片时不能直接开始', () =>
   assert.match(page, /图片对比/)
   assert.match(page, /模拟验证/)
   assert.match(page, /快照重放/)
+  assert.match(page, /PDF 对比/)
   assert.match(page, /已脱敏/)
   assert.match(page, /disabled=""[^>]*>开始对比/)
 })

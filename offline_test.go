@@ -76,6 +76,112 @@ func TestDesktopOffline(t *testing.T) {
 	api("/open", 400)
 }
 
+func TestPickSpecForPDF(t *testing.T) {
+	for _, tc := range []struct {
+		mode, field string
+		want        pickSpec
+	}{
+		{"pdf", "before", pickSpec{Title: "选择旧版 PDF", FilterLabel: "PDF", FilterPattern: "*.pdf"}},
+		{"pdf", "after", pickSpec{Title: "选择新版 PDF", FilterLabel: "PDF", FilterPattern: "*.pdf"}},
+		{"pdf", "output", pickSpec{Title: "选择报告保存目录", Dir: true}},
+		{"images", "before", pickSpec{Title: "选择已脱敏的旧版 PNG", FilterLabel: "PNG", FilterPattern: "*.png"}},
+		{"images", "after", pickSpec{Title: "选择已脱敏的新版 PNG", FilterLabel: "PNG", FilterPattern: "*.png"}},
+		{"replay", "source", pickSpec{Title: "选择含 before 和 after 的原任务目录", Dir: true}},
+		{"images", "output", pickSpec{Title: "选择报告保存目录", Dir: true}},
+		{"images", "scene", pickSpec{Title: "选择场景配置文件", FilterLabel: "JSON", FilterPattern: "*.json"}},
+	} {
+		if got := pickSpecFor(tc.mode, tc.field); got != tc.want {
+			t.Errorf("pickSpecFor(%q, %q) = %+v, want %+v", tc.mode, tc.field, got, tc.want)
+		}
+	}
+}
+
+func TestDesktopOfflinePDF(t *testing.T) {
+	d := newDesktop()
+	t.Cleanup(d.shutdown)
+	o := d.offline
+	out := t.TempDir()
+	before := pdfCLIFixture(t, "multipage.pdf")
+	after := pdfCLIFixture(t, "multipage_changed.pdf")
+	o.pick = func(field string) (string, error) {
+		if field == "before" || field == "after" {
+			if o.pickMode != "pdf" {
+				t.Fatalf("pick mode = %q, want pdf", o.pickMode)
+			}
+		}
+		switch field {
+		case "output":
+			return out, nil
+		case "after":
+			return after, nil
+		default:
+			return before, nil
+		}
+	}
+	h := d.assets()
+	api := func(suffix string, code int) taskState {
+		t.Helper()
+		method := "POST"
+		if suffix == "" {
+			method = "GET"
+		}
+		res := httptest.NewRecorder()
+		h.ServeHTTP(res, httptest.NewRequest(method, "/api/offline"+suffix, nil))
+		if res.Code != code {
+			t.Fatalf("%s: %d %s", suffix, res.Code, res.Body)
+		}
+		var state taskState
+		if code == 200 {
+			if err := json.Unmarshal(res.Body.Bytes(), &state); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return state
+	}
+	if state := api("", 200); state.Mode != "images" || state.DPI != 144 {
+		t.Fatalf("initial state = %+v", state)
+	}
+	api("/run?mode=pdf&threshold=12&dpi=144", 400)
+	for _, field := range []string{"before", "after", "output"} {
+		api("/pick?field="+field+"&mode=pdf", 200)
+	}
+	for _, suffix := range []string{
+		"/run?mode=pdf&threshold=256&dpi=144",
+		"/run?mode=pdf&threshold=12&dpi=19",
+		"/run?mode=pdf&threshold=12&dpi=601",
+		"/run?mode=pdf&threshold=12&dpi=abc",
+	} {
+		api(suffix, 400)
+	}
+	started := api("/run?mode=pdf&threshold=12&dpi=72", 200)
+	if !started.Running || started.Mode != "pdf" || started.DPI != 72 {
+		t.Fatalf("started = %+v", started)
+	}
+	<-o.done
+	state := api("", 200)
+	if state.Running || state.Error != "" || state.Mode != "pdf" || state.DPI != 72 ||
+		state.Result == nil || state.Result.Status != "complete" || state.Result.Verdict != "changed" ||
+		state.Result.Regions != 2 || state.Result.Comparable != 15200 || state.Result.Changed != 900 {
+		t.Fatalf("pdf state = %+v", state)
+	}
+	data, err := os.ReadFile(filepath.Join(filepath.Dir(state.Result.Report), "manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest struct {
+		Environment struct {
+			DPI int `json:"dpi"`
+		} `json:"environment"`
+	}
+	if err := json.Unmarshal(data, &manifest); err != nil || manifest.Environment.DPI != 72 {
+		t.Fatalf("manifest DPI = %+v err=%v", manifest.Environment, err)
+	}
+	report, err := os.ReadFile(state.Result.Report)
+	if err != nil || !strings.Contains(string(report), "PDF 第 1 页") {
+		t.Fatalf("report missing PDF region: %v", err)
+	}
+}
+
 func TestCLI(t *testing.T) {
 	out := t.TempDir()
 	var buf bytes.Buffer
