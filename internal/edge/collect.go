@@ -2,6 +2,7 @@ package edge
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
@@ -26,6 +27,48 @@ type CaptureOptions struct {
 }
 
 type updateFunc func(stage string, percent int) error
+
+// captureDiagnostics returns the per-side summary of abnormal capture rounds:
+// every region whose first attempt did not complete cleanly, with its attempt
+// history and selected round. It mirrors the legacy capture-diagnostics.json.
+func captureDiagnostics(snap *comparison.CaptureSnapshot) map[string]any {
+	if snap == nil {
+		return nil
+	}
+	diag := map[string]any{}
+	for name, item := range snap.Regions {
+		if item == nil || len(item.Attempts) == 0 {
+			continue
+		}
+		var attempts []struct {
+			Reason string `json:"reason"`
+		}
+		if json.Unmarshal(item.Attempts, &attempts) != nil || len(attempts) == 0 || attempts[0].Reason == "完成" {
+			continue
+		}
+		diag[name] = map[string]any{"attempts": item.Attempts, "selectedAttempt": item.Selected}
+	}
+	if len(diag) == 0 {
+		return nil
+	}
+	return diag
+}
+
+// saveAbortRecords preserves redacted per-side diagnostics and errors when a
+// run aborts, matching the legacy errors.json written on StopRun or cancel.
+// No page text, title or other sensitive data is ever recorded here.
+func (c *collection) saveAbortRecords(dir string, snap *comparison.CaptureSnapshot) {
+	if snap == nil {
+		return
+	}
+	sideDir := filepath.Join(dir, snap.Side)
+	if len(snap.Errors) > 0 {
+		_ = c.saveRecord(sideDir, "errors.json", snap.Errors)
+	}
+	if diag := captureDiagnostics(snap); diag != nil {
+		_ = c.saveRecord(sideDir, "capture-diagnostics.json", diag)
+	}
+}
 
 // Saved evidence always comes from a new, guarded sample. No preview PNG
 // can be promoted to a viewport or a tile by a caller.
@@ -250,10 +293,17 @@ func (c *collection) scanRegion(i, index int, t planned, dir string, budget *int
 	return entry, hits, err
 }
 
-func (c *collection) collect(dir string, update updateFunc) error {
+func (c *collection) collect(dir string, update updateFunc) (err error) {
 	budget := 1000
 	var snaps [2]*comparison.CaptureSnapshot
 	var hits [2][]int
+	defer func() {
+		if err != nil {
+			for _, s := range snaps {
+				c.saveAbortRecords(dir, s)
+			}
+		}
+	}()
 	for i, side := range sides {
 		if err := update("采集"+titles[i]+"视口", 10+i*8); err != nil {
 			return err
@@ -313,6 +363,11 @@ func (c *collection) collect(dir string, update updateFunc) error {
 		s.ValueMasks = c.config.MaskOptions.Stats(hits[i])
 		if err := comparison.SaveSnapshotContext(c.task, dir, s); err != nil {
 			return err
+		}
+		if diag := captureDiagnostics(s); diag != nil {
+			if err := c.saveRecord(filepath.Join(dir, s.Side), "capture-diagnostics.json", diag); err != nil {
+				return err
+			}
 		}
 	}
 	return update("已保存脱敏快照", 100)

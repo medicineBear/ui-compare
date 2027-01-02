@@ -128,6 +128,10 @@ type Result struct {
 	SkippedFrames    map[string][]SkippedFrame `json:"skippedFrames"`
 	ValueMasks       map[string]*MaskStats     `json:"valueMasks"`
 	Precheck         json.RawMessage           `json:"precheck,omitempty"`
+	// Report-only presentation flags, derived from the run directory and rows.
+	HasSingle   bool `json:"-"`
+	HasPairings bool `json:"-"`
+	HasMatching bool `json:"-"`
 }
 
 type ProgressCount struct {
@@ -146,6 +150,8 @@ type Row struct {
 	Boxes      [][4]int             `json:"boxes"`
 	Image      string               `json:"image,omitempty"`
 	Details    []Detail             `json:"details,omitempty"`
+	// Report-only flag marking the first single-side row for the #single anchor.
+	FirstSingle bool `json:"-"`
 }
 
 type Detail struct {
